@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Sheet, Pill, tap } from './ui.jsx';
+import { Sheet, Pill, Button, tap } from './ui.jsx';
+import { openHealthConnect } from '../lib/auto.js';
 
 // How each watch's data reaches VegVital. Budget watches can't talk to Health Connect
 // directly, so we route them: watch app → Google Fit → Health Connect → VegVital.
@@ -11,6 +12,14 @@ const GFIT = [
 const HSYNC = 'No Google Fit option in your watch app? Install "Health Sync" (Play Store) — it copies data from NoiseFit, boAt, Da Fit and many more into Health Connect.';
 
 const BRANDS = [
+  { id: 'halo', name: 'Da Halo bands (Ailkin, others)', app: 'Da Halo', level: 'only if the app shares', color: '#20C975',
+    steps: [
+      'Open Da Halo → Me → ⚙️ Settings. Look for "Health Connect", "Google Fit", "Third-party apps" or "Data sharing"',
+      'Health Connect there? Turn it on and allow everything. Google Fit there? Connect it, then Google Fit → Profile → ⚙️ → "Sync Fit with Health Connect" ON',
+      'Keep Da Halo open for a minute so the band syncs to the phone first',
+    ],
+    data: 'Whatever Da Halo shares (steps, sleep, heart rate)',
+    note: 'If Da Halo has no Health Connect or Google Fit option, it keeps the band’s data to itself and no other app (VegVital included) can read it. Ask Da Halo / Ailkin support to add "Health Connect sync". Until then VegVital uses your phone’s steps and its own sleep estimate.' },
   { id: 'noise', name: 'Noise', app: 'NoiseFit', level: 'via Google Fit', color: '#ffd166',
     steps: [GFIT[0], 'Open NoiseFit → Profile', 'Tap "Connected apps" / "Third-party apps" → Google Fit → Connect & allow', GFIT[1]],
     data: 'Steps, sleep, heart rate, workouts (SpO₂ usually not shared)' },
@@ -66,7 +75,9 @@ export default function WatchGuide({ open, onClose }) {
             <ol className="steps">
               {b.steps.map((s, i) => <li key={s}><span className="num">{i + 1}</span><span>{s}</span></li>)}
               <li><span className="num">{b.steps.length + 1}</span><span>Back in VegVital → Today → <b>Connect via Health Connect</b> → allow all</span></li>
+              <li><span className="num">{b.steps.length + 2}</span><span><b>Check:</b> open Health Connect. <b>{b.app}</b> (or Google Fit) must be in “Your health apps” and allowed to write. Not in the list? Sharing is still off in the watch app, so nothing can reach VegVital yet.</span></li>
             </ol>
+            <Button variant="ghost" className="full" onClick={() => openHealthConnect()}>Open Health Connect</Button>
             <div className="tip-line small">📊 Syncs: {b.data}</div>
             {b.note && <div className="tiny muted">💡 {b.note}</div>}
             <div className="tiny muted">Menu names can differ slightly between app versions. Data usually appears within a few minutes after the watch app syncs.</div>

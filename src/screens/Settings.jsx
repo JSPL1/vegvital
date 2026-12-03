@@ -5,6 +5,8 @@ import { connectHealth, scheduleReminders, healthAvailable } from '../lib/auto.j
 import { backupNow, pickAndRestore, backupAgeDays } from '../lib/backup.js';
 import { getSession, logout, api } from '../lib/api.js';
 import { pushNow } from '../lib/sync.js';
+import { liteMode } from '../lib/perf.js';
+import { MEAL_SLOTS } from '../data/plan.js';
 import { useTheme, setTheme } from '../lib/theme.js';
 import { GOALS, GOAL_BY_KEY, ACTIVITY, computeTargets, targetsToProfile, recommendGoal, bmrOf, tdeeOf, bmiBand } from '../lib/goals.js';
 import { DietChoice } from '../components/DietPrompt.jsx';
@@ -182,6 +184,25 @@ export default function Settings({ back, toast }) {
         <Button className="full" onClick={health}>{connected ? '✅ Health Connect linked · resync' : 'Connect Health Connect'}</Button>
         <Toggle label="Auto-log planned meals when their time passes" on={p.autoPlan} set={(v) => updateProfile({ autoPlan: v })} />
         <Toggle label="Reminders (meals, water, desk breaks, bedtime)" on={p.reminders} set={(v) => { updateProfile({ reminders: v }); setTimeout(scheduleReminders, 300); }} />
+      </Card>
+
+      <Card>
+        <h3>🍽️ Meals I have</h3>
+        <p className="small muted">Turn off a meal you never have (for example Pre-Breakfast). It is not auto-logged or reminded, and its calories move to your other meals. To skip a meal just for today, tap Skip on the Today screen.</p>
+        {MEAL_SLOTS.map((s) => (
+          <Toggle key={s.key} label={`${s.icon} ${s.label} · ${s.time}`} on={!(p.offSlots || []).includes(s.key)}
+            set={(v) => { const cur = p.offSlots || []; updateProfile({ offSlots: v ? cur.filter((k) => k !== s.key) : [...new Set([...cur, s.key])] }); setTimeout(scheduleReminders, 300); }} />
+        ))}
+      </Card>
+
+      <Card>
+        <h3>⚡ Speed</h3>
+        <p className="small muted">Lite mode turns off the moving background, heavy shadows and looping animations so the app stays smooth on slower phones. Auto switches it on for phones with 4 GB RAM or less.</p>
+        <div className="row gap wrap">
+          {[['auto', `Auto${(p.perf || 'auto') === 'auto' ? (liteMode(p) ? ' (lite now)' : ' (full now)') : ''}`], ['lite', 'Lite'], ['full', 'Full effects']].map(([k, l]) => (
+            <Button key={k} variant={(p.perf || 'auto') === k ? undefined : 'ghost'} onClick={() => updateProfile({ perf: k })}>{l}</Button>
+          ))}
+        </div>
       </Card>
 
       <Card>

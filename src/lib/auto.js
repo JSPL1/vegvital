@@ -13,7 +13,7 @@ import { runCloudSync } from './photos.js';
 import { pullAll } from './cloud.js';
 import { Health } from '@capgo/capacitor-health';
 import { getState, setState, updateDay, todayKey, getDay } from './store.js';
-import { planForDate, MEAL_SLOTS } from '../data/plan.js';
+import { planForDate, MEAL_SLOTS, offSlots } from '../data/plan.js';
 import { processPending } from './pending.js';
 
 const native = Capacitor.isNativePlatform();
@@ -55,6 +55,9 @@ export async function syncHealth() {
   if (!getState().healthConnected || !(await healthAvailable())) return;
   const start = new Date(); start.setHours(0, 0, 0, 0);
   const iso = (d) => d.toISOString();
+  // which apps put data into Health Connect today, so the watch card can say what is (not) arriving
+  const sources = {};
+  const seen = (kind, list) => list.forEach((s) => { const n = appName(s.sourceName || s.sourceId); if (n) (sources[n] = sources[n] || new Set()).add(kind); });
   try {
     const steps = await Health.queryAggregated({ dataType: 'steps', startDate: iso(start), endDate: iso(new Date()), bucket: 'day', aggregation: 'sum' });
     const total = steps.samples.reduce((a, s) => a + (s.value || 0), 0);
@@ -68,6 +71,7 @@ export async function syncHealth() {
   try {
     const from = new Date(start.getTime() - 12 * 3600e3); // yesterday noon
     const res = await Health.readSamples({ dataType: 'sleep', startDate: iso(from), endDate: iso(new Date()), limit: 50, ascending: true });
+    seen('sleep', res.samples);
     const asleep = res.samples.filter((s) => s.sleepState !== 'awake' && s.sleepState !== 'inBed' || !s.sleepState);
     if (asleep.length) {
       const st = new Date(asleep[0].startDate);
@@ -92,7 +96,14 @@ export async function syncHealth() {
   const vitals = {};
   let device = getState().watch?.device || null;
   try {
-    const hr = await Health.readSamples({ dataType: 'heartRate', startDate: iso(start), endDate: iso(new Date()), limit: 500, ascending: true });
+    const st = await Health.readSamples({ dataType: 'steps', startDate: iso(start), endDate: iso(new Date()), limit: 200, ascending: false });
+    seen('steps', st.samples);
+  } catch { /* ignore */ }
+  try {
+    // newest first: a watch can write thousands of readings a day, and the latest one is the one to show
+    const hr = await Health.readSamples({ dataType: 'heartRate', startDate: iso(start), endDate: iso(new Date()), limit: 2000, ascending: false });
+    seen('heart rate', hr.samples);
+    hr.samples.reverse();
     const v = hr.samples.map((s) => s.value).filter(Boolean);
     if (v.length) {
       const last = hr.samples[hr.samples.length - 1];
@@ -103,14 +114,14 @@ export async function syncHealth() {
       const buckets = Array(24).fill(null);
       hr.samples.forEach((s) => { const h = new Date(s.startDate).getHours(); buckets[h] = buckets[h] == null ? s.value : (buckets[h] + s.value) / 2; });
       vitals.hrTrend = buckets.map((x) => (x == null ? 0 : Math.round(x)));
-      device = last.sourceName || last.deviceType || device;
+      device = appName(last.sourceName) || device;
     }
   } catch { /* no watch HR */ }
   const latest = async (dataType, key, round = 0) => {
     try {
       const r = await Health.readSamples({ dataType, startDate: iso(new Date(Date.now() - 3 * 86400e3)), endDate: iso(new Date()), limit: 20 });
       const s = r.samples.sort((a, b) => new Date(b.endDate) - new Date(a.endDate))[0];
-      if (s) { vitals[key] = +s.value.toFixed(round); device = device || s.sourceName; }
+      if (s) { vitals[key] = +s.value.toFixed(round); device = device || appName(s.sourceName); seen(key === 'rhr' ? 'resting HR' : key === 'spo2' ? 'SpO₂' : 'HRV', [s]); }
     } catch { /* ignore */ }
   };
   await latest('restingHeartRate', 'rhr');
@@ -153,7 +164,11 @@ export async function syncHealth() {
     }
   } catch { /* ignore */ }
 
-  setState({ watch: { ...(getState().watch || {}), ...vitals, device, lastSync: new Date().toISOString() } });
+  // readings from an earlier day are not today's: keep only the device name
+  const prev = getState().watch || {};
+  const base = prev.day === todayKey() ? prev : { device: prev.device };
+  const src = Object.entries(sources).filter(([n]) => n !== 'VegVital').map(([name, kinds]) => ({ name, kinds: [...kinds] }));
+  setState({ watch: { ...base, ...vitals, device, sources: src, day: todayKey(), lastSync: new Date().toISOString() } });
   await writeBack();
 }
 
@@ -213,6 +228,26 @@ function dayTotalsLocal(day) {
 }
 
 export const watchName = () => getState().watch?.device || null;
+
+// Health Connect names a data source by its Android package; show people the app's name
+const APPS = {
+  'com.sec.android.app.shealth': 'Samsung Health', 'com.google.android.apps.fitness': 'Google Fit', 'com.fitbit.FitbitMobile': 'Fitbit',
+  'com.huami.watch.hmwatchmanager': 'Zepp', 'com.mi.health': 'Mi Fitness', 'com.xiaomi.wearable': 'Mi Fitness', 'com.garmin.android.apps.connectmobile': 'Garmin Connect',
+  'com.google.android.apps.healthdata': 'Health Connect', 'com.vegvital.app': 'VegVital', 'nl.appyhapps.healthsync': 'Health Sync',
+  'com.noisefit': 'NoiseFit', 'com.boat.crest': 'boAt Crest', 'com.crrepa.band.dafit': 'Da Fit', 'com.oplus.health': 'OHealth', 'com.heytap.health': 'HeyTap Health',
+};
+export function appName(pkg) {
+  if (!pkg) return null;
+  if (APPS[pkg]) return APPS[pkg];
+  if (!pkg.includes('.')) return pkg; // already a readable name
+  const last = pkg.split('.').filter((x) => !['com', 'app', 'android', 'apps', 'mobile'].includes(x)).pop() || pkg;
+  return last.charAt(0).toUpperCase() + last.slice(1);
+}
+
+/** Opens Health Connect, where people can see which apps share data and switch sharing on. */
+export async function openHealthConnect() {
+  try { await Health.openHealthConnectSettings(); return true; } catch { return false; }
+}
 
 // ---------- Phone pedometer fallback (while app open) ----------
 let lastPeak = 0, above = false, motionHandle = null, buffered = 0;
@@ -274,13 +309,14 @@ export function inferSleepFromInactivity() {
 export function autoLogPlannedMeals() {
   const { profile } = getState();
   if (!profile.autoPlan) return;
-  const plan = planForDate();
+  const off = offSlots(profile, getDay());
+  const plan = planForDate(new Date(), profile, off);
   const n = nowMin();
   updateDay((d) => {
     const meals = { ...d.meals };
     let changed = false;
     for (const slot of MEAL_SLOTS) {
-      if (meals[slot.key]) continue;
+      if (meals[slot.key] || off.includes(slot.key)) continue;
       if (n >= toMin(slot.end) + 30) {
         meals[slot.key] = { items: plan.meals[slot.key].items, source: 'plan-auto', time: new Date().toISOString() };
         changed = true;
@@ -307,7 +343,7 @@ export async function scheduleReminders() {
       list.push({ id: id++, title, body, schedule: { on: { hour, minute }, allowWhileIdle: true }});
     };
     const plan = planForDate();
-    MEAL_SLOTS.forEach((s) => {
+    MEAL_SLOTS.filter((s) => !(profile.offSlots || []).includes(s.key)).forEach((s) => {
       const names = plan.meals[s.key].items.map((i) => i.name).join(', ');
       at(s.time, `${s.icon} ${s.label} time`, `Plan: ${names}. Snap a photo if you eat something else.`);
     });

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import { useStore } from './lib/store.js';
 import { startAutomation } from './lib/auto.js';
+import { liteMode } from './lib/perf.js';
 import { loadSession, loggedIn, onSession } from './lib/api.js';
 import { pullFromServer, startSync } from './lib/sync.js';
 import { replaceState } from './lib/store.js';
@@ -35,10 +36,12 @@ export default function Root() {
     loadSession().then(() => (loggedIn() ? enter() : setPhase('login')));
     return onSession(() => { if (!loggedIn()) { replaceState(null); setPhase('login'); } });
   }, []);
+  const lite = useStore((s) => liteMode(s.profile));
+  useEffect(() => { document.documentElement.classList.toggle('lite', lite); }, [lite]);
   let body = null;
   if (phase === 'login') body = <Login onDone={async () => { try { await pullFromServer(); } catch { /* offline */ } startSync(); setPhase('app'); }} />;
   if (phase === 'app') body = <App />;
-  return <MotionConfig reducedMotion="user">{body}</MotionConfig>;
+  return <MotionConfig reducedMotion={lite ? 'always' : 'user'}>{body}</MotionConfig>;
 }
 
 function NavTab({ k, label, tab, go }) {

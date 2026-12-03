@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useStore, updateDay, todayKey, emptyDay } from '../lib/store.js';
 import { dayTotals, burned, macroGoals, dayScore, fmtH, fmtTime } from '../lib/calc.js';
-import { MEAL_SLOTS, planForDate, DAILY_RULES } from '../data/plan.js';
+import { MEAL_SLOTS, planForDate, DAILY_RULES, offSlots } from '../data/plan.js';
 import { suggestFoods } from '../lib/suggest.js';
 import { goalOf } from '../lib/goals.js';
 import WatchCard from '../components/WatchCard.jsx';
@@ -19,14 +19,15 @@ export default function Home({ go, openScan, toast }) {
   const day = useStore((s) => s.days[todayKey()]) || emptyDay();
   const now = useNow();
   const [sheet, setSheet] = useState(null);
-  const plan = planForDate(now, profile);
+  const off = offSlots(profile, day);
+  const plan = planForDate(now, profile, off);
   const t = dayTotals(day);
   const out = burned(day, profile.weightKg);
   const left = profile.targetKcal - t.kcal + out;
   const goals = macroGoals(profile);
   const score = dayScore(day, profile);
   const nm = now.getHours() * 60 + now.getMinutes();
-  const next = MEAL_SLOTS.find((s) => !day.meals[s.key] && toMin(s.end) + 30 > nm);
+  const next = MEAL_SLOTS.find((s) => !day.meals[s.key] && !off.includes(s.key) && toMin(s.end) + 30 > nm);
   const hour = now.getHours();
   const greet = hour < 5 ? 'Late night' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const workStart = toMin(profile.workStart), workEnd = toMin(profile.workEnd);
@@ -42,6 +43,21 @@ export default function Home({ go, openScan, toast }) {
     updateDay((d) => ({ ...d, meals: { ...d.meals, [slot]: { items: plan.meals[slot].items, source: 'plan', time: new Date().toISOString() } } }));
     toast?.('✅ Logged as planned');
   };
+  // "I don't have this meal today": a planned (not photographed) log is removed too, and the
+  // plan moves those calories to the other meals
+  const skipMeal = (slot) => {
+    tap();
+    updateDay((d) => {
+      const meals = { ...d.meals };
+      if (meals[slot] && (meals[slot].source === 'plan' || meals[slot].source === 'plan-auto')) delete meals[slot];
+      return { ...d, meals, skip: { ...(d.skip || {}), [slot]: true } };
+    });
+    toast?.('⏭️ Skipped. Its calories moved to your other meals');
+  };
+  const unskipMeal = (slot) => {
+    tap();
+    updateDay((d) => { const skip = { ...(d.skip || {}) }; delete skip[slot]; return { ...d, skip }; });
+  };
 
   return (
     <motion.div className="screen" variants={stagger} initial="hidden" animate="show">
@@ -56,7 +72,7 @@ export default function Home({ go, openScan, toast }) {
       </motion.header>
 
       {/* HERO: calorie gauge + day score (separate, never overlapping) */}
-      <Card className="hero">
+      <Card className="hero compact">
         <div className="hero-head">
           <div>
             <div className="eyebrow">TODAY’S ENERGY</div>
@@ -70,7 +86,7 @@ export default function Home({ go, openScan, toast }) {
           </div>
         </div>
         <div className="hero-body">
-          <Gauge size={172} stroke={15} value={t.kcal} max={profile.targetKcal + out} over={over} id="hero">
+          <Gauge size={142} stroke={13} value={t.kcal} max={profile.targetKcal + out} over={over} id="hero">
             <div className="big"><CountUp value={Math.abs(left)} /></div>
             <div className={`tiny ${over ? 'over-text' : 'muted'}`}>{over ? 'kcal over' : 'kcal left'}</div>
           </Gauge>
@@ -82,6 +98,9 @@ export default function Home({ go, openScan, toast }) {
           </div>
         </div>
       </Card>
+
+      {/* SMARTWATCH right under the energy card */}
+      <WatchCard compact />
 
       {/* MACROS: glass tubes */}
       <Card className="macros">
@@ -99,7 +118,7 @@ export default function Home({ go, openScan, toast }) {
       </Card>
 
       {/* MEALS: one redesigned card — up next, a segment per meal, and the day's list */}
-      <MealsCard day={day} plan={plan} next={next} nm={nm} go={go} openScan={openScan} ateAsPlanned={ateAsPlanned} />
+      <MealsCard day={day} plan={plan} next={next} nm={nm} go={go} openScan={openScan} ateAsPlanned={ateAsPlanned} off={off} offAll={profile.offSlots || []} skipMeal={skipMeal} unskipMeal={unskipMeal} />
 
       {/* SUGGESTIONS for this user (goal, BMI, diet) */}
       {ideas.length > 0 && (
@@ -149,8 +168,6 @@ export default function Home({ go, openScan, toast }) {
         </Card>
       </div>
 
-      <WatchCard />
-
       <PhotoDiary toast={toast} />
 
       <Card className="tip">
@@ -195,13 +212,15 @@ export default function Home({ go, openScan, toast }) {
   );
 }
 
-function MealsCard({ day, plan, next, nm, go, openScan, ateAsPlanned }) {
+function MealsCard({ day, plan, next, nm, go, openScan, ateAsPlanned, off, offAll, skipMeal, unskipMeal }) {
   const rows = MEAL_SLOTS.map((s) => {
     const logged = day.meals[s.key];
+    const skipped = !logged && off.includes(s.key);
     const items = logged?.items || plan.meals[s.key].items;
     const kcal = items.reduce((a, x) => a + (x.kcal || 0) * (x.qty || 1), 0);
-    return { s, logged, items, kcal };
+    return { s, logged, skipped, always: offAll.includes(s.key), items, kcal };
   });
+  const active = rows.filter((r) => !r.skipped);
   const done = rows.filter((r) => r.logged).length;
   const eaten = rows.filter((r) => r.logged).reduce((a, r) => a + r.kcal, 0);
   const planned = rows.reduce((a, r) => a + r.kcal, 0);
@@ -210,11 +229,11 @@ function MealsCard({ day, plan, next, nm, go, openScan, ateAsPlanned }) {
   return (
     <Card className="meals-card">
       <div className="row-between">
-        <div><div className="eyebrow">TODAY’S MEALS</div><div className="small"><b>{done}</b><span className="muted"> of {rows.length} logged · </span><b>{Math.round(eaten)}</b><span className="muted"> / {Math.round(planned)} kcal</span></div></div>
+        <div><div className="eyebrow">TODAY’S MEALS</div><div className="small"><b>{done}</b><span className="muted"> of {active.length} logged · </span><b>{Math.round(eaten)}</b><span className="muted"> / {Math.round(planned)} kcal</span></div></div>
         <button className="chipbtn" onClick={() => go('food')}>Plan →</button>
       </div>
       <div className="meal-segs" aria-hidden="true">
-        {rows.map((r) => <i key={r.s.key} className={r.logged ? 'on' : next?.key === r.s.key ? 'next' : ''} style={{ '--c': r.s.color, flexGrow: Math.max(1, r.kcal) }} />)}
+        {active.map((r) => <i key={r.s.key} className={r.logged ? 'on' : next?.key === r.s.key ? 'next' : ''} style={{ '--c': r.s.color, flexGrow: Math.max(1, r.kcal) }} />)}
       </div>
       {n && (
         <div className="upnext" style={{ '--c': next.color }}>
@@ -229,22 +248,28 @@ function MealsCard({ day, plan, next, nm, go, openScan, ateAsPlanned }) {
         </div>
       )}
       {n && (
-        <div className="row gap">
+        <div className="row gap upnext-actions">
           <Button className="grow" onClick={() => ateAsPlanned(next.key)}>✓ Ate as planned</Button>
-          <Button variant="ghost" onClick={() => openScan(next.key)}>📸 Snap it</Button>
+          <Button variant="ghost" onClick={() => openScan(next.key)}>📸 Snap</Button>
+          <Button variant="ghost" onClick={() => skipMeal(next.key)} aria-label={`Skip ${next.label} today`}>⏭️ Skip</Button>
         </div>
       )}
       <div className="meal-list">
-        {rows.map(({ s, logged, items, kcal }, i) => (
-          <motion.div key={s.key} className={`meal-row ${logged ? 'done' : ''} ${next?.key === s.key ? 'is-next' : ''}`} style={{ '--c': s.color }}
+        {rows.map(({ s, logged, skipped, always, items, kcal }, i) => (
+          <motion.div key={s.key} className={`meal-row ${logged ? 'done' : ''} ${skipped ? 'skipped' : ''} ${next?.key === s.key ? 'is-next' : ''}`} style={{ '--c': s.color }}
             initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.2 + i * 0.04 }}>
             <div className="meal-tile">{s.icon}</div>
             <div className="grow">
               <div className="row-between"><b className="small">{s.label}</b><span className="tiny muted">{s.time}</span></div>
-              <div className="tiny muted ellipsis">{items.map((x) => x.name).join(', ')}</div>
+              <div className="tiny muted ellipsis">{skipped ? (always ? 'Off every day · Food → Meal plan' : 'Skipped today') : items.map((x) => x.name).join(', ')}</div>
             </div>
-            <div className="tiny b meal-kcal">{Math.round(kcal)}</div>
+            <div className="tiny b meal-kcal">{skipped ? '—' : Math.round(kcal)}</div>
             <div className="meal-state">{logged ? (logged.source === 'photo' ? '📸' : logged.pendingId ? '⏳' : '✓') : ''}</div>
+            {skipped
+              ? (!always && <button type="button" className="row-act" onClick={() => unskipMeal(s.key)}>Undo</button>)
+              : (!logged || logged.source === 'plan' || logged.source === 'plan-auto') && (
+                <button type="button" className="row-act" onClick={() => skipMeal(s.key)} aria-label={`Skip ${s.label} today`}>{logged ? 'Didn’t eat' : 'Skip'}</button>
+              )}
           </motion.div>
         ))}
       </div>

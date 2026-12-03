@@ -1,11 +1,12 @@
 import { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useStore, updateDay, todayKey, emptyDay } from '../lib/store.js';
+import { useStore, updateDay, updateProfile, todayKey, emptyDay } from '../lib/store.js';
+import { scheduleReminders } from '../lib/auto.js';
 import { foodsForDiet, categoriesForDiet, healthScore, sumNutrition } from '../data/foods.js';
 import { suggestFoods } from '../lib/suggest.js';
 import { goalOf } from '../lib/goals.js';
 import { Story, YourPhotos } from './History.jsx';
-import { MEAL_SLOTS, planForDate, DAILY_RULES } from '../data/plan.js';
+import { MEAL_SLOTS, planForDate, DAILY_RULES, offSlots } from '../data/plan.js';
 import { GUIDE } from '../data/guide.js';
 import { Card, stagger, rise, Sheet, Button, Pill, tap } from '../components/ui.jsx';
 
@@ -45,10 +46,27 @@ function Plan({ openScan }) {
   const today = new Date();
   const [dow, setDow] = useState(today.getDay());
   const date = new Date(today); date.setDate(today.getDate() + ((dow - today.getDay() + 7) % 7));
-  const plan = planForDate(date, profile);
-  const ideas = suggestFoods(profile, { n: 6 });
   const isToday = dow === today.getDay();
   const day = useStore((s) => s.days[todayKey()]) || emptyDay();
+  const offAll = profile.offSlots || [];
+  // meals that are off (every day, or skipped today) give their calories to the other meals
+  const plan = planForDate(date, profile, isToday ? offSlots(profile, day) : offAll);
+  const ideas = suggestFoods(profile, { n: 6 });
+
+  const skipToday = (slot, on) => {
+    tap();
+    updateDay((d) => {
+      const skip = { ...(d.skip || {}) };
+      if (on) skip[slot] = true; else delete skip[slot];
+      return { ...d, skip };
+    });
+  };
+  const offEveryDay = (slot, on) => {
+    tap();
+    updateProfile({ offSlots: on ? [...new Set([...offAll, slot])] : offAll.filter((k) => k !== slot) });
+    if (!on) skipToday(slot, false);
+    scheduleReminders();
+  };
 
   const markEaten = (slot, eaten) => {
     tap();
@@ -99,6 +117,21 @@ function Plan({ openScan }) {
         const logged = isToday && day.meals[s.key];
         const shown = logged ? logged.items : m.items;
         const tot = sumNutrition(shown);
+        const always = offAll.includes(s.key);
+        if (!logged && (always || (isToday && day.skip?.[s.key]))) {
+          return (
+            <Card key={s.key} className="meal meal-off">
+              <div className="meal-head">
+                <div className="meal-tile" style={{ '--c': s.color }}>{s.icon}</div>
+                <div className="grow">
+                  <div className="b">{s.label}</div>
+                  <div className="tiny muted">{always ? 'Off every day' : 'Skipped today'} · its calories are in your other meals</div>
+                </div>
+                <Button variant="ghost" onClick={() => (always ? offEveryDay(s.key, false) : skipToday(s.key, false))}>{always ? 'Turn on' : 'Undo'}</Button>
+              </div>
+            </Card>
+          );
+        }
         return (
           <Card key={s.key} className={`meal ${logged ? 'eaten' : ''}`} glow={s.color}>
             <div className="meal-head">
@@ -128,6 +161,10 @@ function Plan({ openScan }) {
                 <Button variant="ghost" onClick={() => openScan(s.key)}>📸 Different</Button>
               </div>
             )}
+            <div className="meal-off-links">
+              {isToday && !logged && <button type="button" className="tiny link" onClick={() => skipToday(s.key, true)}>⏭️ Skip today</button>}
+              <button type="button" className="tiny link" onClick={() => offEveryDay(s.key, true)}>🚫 I never have this meal</button>
+            </div>
           </Card>
         );
       })}

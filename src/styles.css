@@ -614,3 +614,42 @@ select.input option { background: var(--bg2); color: var(--text); }
 .update-prompt { align-items: center; text-align: center; }
 .update-prompt .restore-link { align-self: center; }
 .update-badge { width: 64px; height: 64px; border-radius: 22px; display: grid; place-items: center; font-size: 30px; background: linear-gradient(145deg, var(--accent, #0066FF), #00D9FF); box-shadow: var(--raise-sm, 0 6px 18px rgba(0,0,0,.25)); }
+
+/* ---- compact energy + watch cards (Today) ---- */
+.hero.compact { padding: 12px 14px; }
+.hero.compact .hero-head { margin-bottom: 4px; }
+.hero.compact .hero-body .big { font-size: 30px; }
+.hero.compact .hero-stats { gap: 7px; }
+.watch.compact { padding: 12px 14px; }
+.watch.compact .watch-ico { font-size: 28px; }
+.watch.compact .hr-row { gap: 12px; margin: 8px 0 4px; }
+.watch.compact .heart-wrap { width: 44px; height: 44px; }
+.watch.compact .heart { font-size: 22px; }
+.watch.compact .big { font-size: 28px; }
+.watch.compact .vitals { gap: 5px; margin-top: 6px; }
+.watch.compact .vitals div { padding: 5px 2px; border-radius: 11px; }
+.watch.compact .vitals b { font-size: 14px; }
+.watch-foot { margin-top: 6px; }
+.hr-spark { width: 84px; flex-shrink: 0; }
+.watch-missing { margin-top: 10px; padding: 10px; border-radius: 14px; background: rgba(255,179,64,.1); border: 1px solid rgba(255,179,64,.35); display: flex; flex-direction: column; gap: 8px; }
+.watch-missing .btn { padding: 9px 10px; font-size: 13px; }
+.btn-dark { background: rgba(255,255,255,.1); color: #eef3ff; border: 1px solid rgba(255,255,255,.22); }
+
+/* ---- skip a meal ---- */
+.row-act { flex-shrink: 0; font-size: 11px; font-weight: 700; padding: 5px 8px; border-radius: 10px; color: var(--muted); background: var(--surface); border: 1px solid var(--card-b); }
+.meal-row.skipped { opacity: .5; }
+.meal-row.skipped .meal-tile { filter: grayscale(1); }
+.meal-off { padding: 10px 14px; opacity: .75; }
+.meal-off .meal-tile { filter: grayscale(1); }
+.meal-off-links { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
+.meal-off-links .link { color: var(--muted); }
+
+/* ---- lite mode: slower phones (or turned on in Settings) ---- */
+.lite .blob { display: none; }
+.lite .grid-bg { display: none; }
+.lite .card { box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+.lite .card::before, .lite .card::after { display: none; }
+.lite .btn-ghost, .lite .meal-row, .lite .icon-btn, .lite .avatar { box-shadow: none; }
+.lite .heart { filter: none; }
+.lite *, .lite *::before, .lite *::after { animation-iteration-count: 1 !important; }
+.upnext-actions .btn { padding: 10px 11px; font-size: 13px; }

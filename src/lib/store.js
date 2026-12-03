@@ -65,15 +65,22 @@ function cleanProfile(p) {
 function emit(quiet) {
   listeners.forEach((l) => l());
   if (!quiet) changeListeners.forEach((l) => l());
+  // saving the whole state is the heaviest thing a tap does, so wait for the taps to settle
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(persist, 250);
+  saveTimer = setTimeout(persist, 900);
 }
 
+let lastSaved = '';
 async function persist() {
+  clearTimeout(saveTimer);
   const json = JSON.stringify(state);
-  try { await Preferences.set({ key: KEY, value: json }); } catch { /* web fallback below */ }
+  if (json === lastSaved) return;
+  lastSaved = json;
+  try { await Preferences.set({ key: KEY, value: json }); return; } catch { /* fall back below */ }
   try { localStorage.setItem(KEY, json); } catch { /* ignore */ }
 }
+// save straight away when the app goes to the background, so nothing waiting is lost
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
 
 export async function loadState() {
   let raw = null;

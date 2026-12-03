@@ -80,10 +80,20 @@ const NONVEG_NOTES = [
 const MAIN = ['breakfast', 'lunch', 'dinner'];
 
 /**
+ * Meals that are off for a day: the ones turned off for every day (profile.offSlots) plus the
+ * ones skipped just that day (day.skip). Their calories move to the other meals.
+ */
+export function offSlots(profile, day) {
+  return [...new Set([...(profile?.offSlots || []), ...Object.keys(day?.skip || {})])];
+}
+
+/**
  * The day's plan for this user: veg or non-veg dishes, and main-meal portions scaled so the
  * day adds up to their calorie target (the base plan is ~1650 kcal).
  */
-export function planForDate(date = new Date(), profile = getState().profile) {
+export function planForDate(date = new Date(), profile = getState().profile, off = profile?.offSlots || []) {
+  const isOff = new Set(off);
+  const mains = MAIN.filter((k) => !isOff.has(k));
   const d = WEEK_PLAN[date.getDay()];
   const nonveg = profile?.diet === 'nonveg';
   const raw = {
@@ -99,24 +109,24 @@ export function planForDate(date = new Date(), profile = getState().profile) {
   const build = (adj = {}) => {
     const meals = {};
     for (const slot of MEAL_SLOTS) {
-      const items = raw[slot.key].map(([id, qty], i) => {
+      const items = isOff.has(slot.key) ? [] : raw[slot.key].map(([id, qty], i) => {
         const fid = nonveg && NONVEG_SWAPS[id] ? NONVEG_SWAPS[id] : id;
         return { ...FOOD_BY_ID[fid], qty: adj[`${slot.key}:${i}`] ?? qty };
       });
-      meals[slot.key] = { ...slot, items, total: sumNutrition(items) };
+      meals[slot.key] = { ...slot, items, total: sumNutrition(items), off: isOff.has(slot.key) };
     }
     return meals;
   };
   const kcalOf = (m) => sumNutrition(Object.values(m).flatMap((x) => x.items)).kcal;
   let meals = build();
   const target = profile?.targetKcal;
-  if (target) {
+  if (target && mains.length) {
     // nudge main-meal portions a quarter serving at a time (0.5x–2x each) until the day is
     // as close to the calorie target as quarter servings allow
     // start from the same quarter-rounded scale on every main dish, so cuts are spread out,
     // then fine-tune one dish at a time
     const q4 = (x) => Math.round(x * 4) / 4;
-    const uniform = (sc) => { const a = {}; for (const k of MAIN) raw[k].forEach(([, q], i) => { a[`${k}:${i}`] = Math.max(q * 0.5, Math.min(q * 2, q4(q * sc) || 0.25)); }); return a; };
+    const uniform = (sc) => { const a = {}; for (const k of mains) raw[k].forEach(([, q], i) => { a[`${k}:${i}`] = Math.max(q * 0.5, Math.min(q * 2, q4(q * sc) || 0.25)); }); return a; };
     let adj = uniform(1); let gap = Math.abs(kcalOf(meals) - target);
     for (let sc = 0.5; sc <= 2.0001; sc += 0.05) {
       const a = uniform(sc); const g = Math.abs(kcalOf(build(a)) - target);
