@@ -1,6 +1,7 @@
 // "A new version is on Google Play" popup. Uses Play In-App Updates, so it only works for
-// installs that came from Google Play; anywhere else it stays silent. Checked at launch and
-// whenever the app comes back to the front (at most every 6 hours). "Later" hides it for a day.
+// installs that came from Google Play; anywhere else it stays silent. Checked at launch, every
+// time the app comes back to the front, and every 20 minutes while it is open, so a new version
+// shows up soon after Play has it. "Later" hides it for a day.
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Capacitor } from '@capacitor/core';
@@ -10,7 +11,8 @@ import { Button, tap } from './ui.jsx';
 
 const native = Capacitor.getPlatform() === 'android';
 const SNOOZE = 'vegvital-update-snooze'; // {code, until}
-const CHECK_EVERY = 6 * 3600e3;
+const CHECK_EVERY = 60e3; // the Play check is cheap; this only stops double checks
+const POLL_EVERY = 20 * 60e3;
 const SNOOZE_FOR = 24 * 3600e3;
 
 function snoozed(code) {
@@ -41,11 +43,12 @@ export default function UpdatePrompt() {
     };
     check();
     const sub = App.addListener('resume', check);
+    const poll = setInterval(() => { if (!document.hidden) check(); }, POLL_EVERY);
     const flex = AppUpdate.addListener('onFlexibleUpdateStateChange', (s) => {
       if (s.installStatus === FlexibleUpdateInstallStatus.DOWNLOADED) setState('ready');
       else if (s.installStatus === FlexibleUpdateInstallStatus.FAILED || s.installStatus === FlexibleUpdateInstallStatus.CANCELED) setState('error');
     });
-    return () => { sub.then((h) => h.remove()); flex.then((h) => h.remove()); };
+    return () => { clearInterval(poll); sub.then((h) => h.remove()); flex.then((h) => h.remove()); };
   }, []);
 
   if (!info) return null;
