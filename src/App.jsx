@@ -15,6 +15,7 @@ import Insights from './screens/Insights.jsx';
 import History from './screens/History.jsx';
 import Settings, { Onboarding } from './screens/Settings.jsx';
 import DietPrompt from './components/DietPrompt.jsx';
+import UpdatePrompt from './components/UpdatePrompt.jsx';
 import { NAV_ICONS, SunMoon } from './components/NavIcons.jsx';
 import { Toast, Shutter, tap, PRESS, RECOVER } from './components/ui.jsx';
 
@@ -114,6 +115,7 @@ function App() {
       </AnimatePresence>
       {party && <div className="party"><Confetti n={50} /></div>}
       {!dietAsked && <DietPrompt />}
+      {dietAsked && !scan && <UpdatePrompt />}
     </div>
   );
 }

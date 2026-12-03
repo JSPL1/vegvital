@@ -78,7 +78,6 @@ const NONVEG_NOTES = [
 ];
 
 const MAIN = ['breakfast', 'lunch', 'dinner'];
-const q4 = (x) => Math.max(0.5, Math.min(2, Math.round(x * 4) / 4));
 
 /**
  * The day's plan for this user: veg or non-veg dishes, and main-meal portions scaled so the
@@ -96,23 +95,42 @@ export function planForDate(date = new Date(), profile = getState().profile) {
     dinner: d.dinner,
     post: POST,
   };
-  const build = (scale) => {
+  // qty override per main-meal item ("slot:index"), in quarter servings
+  const build = (adj = {}) => {
     const meals = {};
     for (const slot of MEAL_SLOTS) {
-      const items = raw[slot.key].map(([id, qty]) => {
+      const items = raw[slot.key].map(([id, qty], i) => {
         const fid = nonveg && NONVEG_SWAPS[id] ? NONVEG_SWAPS[id] : id;
-        return { ...FOOD_BY_ID[fid], qty: MAIN.includes(slot.key) && scale !== 1 ? q4(qty * scale) : qty };
+        return { ...FOOD_BY_ID[fid], qty: adj[`${slot.key}:${i}`] ?? qty };
       });
       meals[slot.key] = { ...slot, items, total: sumNutrition(items) };
     }
     return meals;
   };
-  let meals = build(1);
-  const base = sumNutrition(Object.values(meals).flatMap((m) => m.items)).kcal;
-  const target = profile?.targetKcal || base;
-  if (Math.abs(target - base) / base > 0.08) {
-    const mainK = MAIN.reduce((a, k) => a + meals[k].total.kcal, 0);
-    meals = build(Math.max(0.5, Math.min(2, (target - (base - mainK)) / mainK)));
+  const kcalOf = (m) => sumNutrition(Object.values(m).flatMap((x) => x.items)).kcal;
+  let meals = build();
+  const target = profile?.targetKcal;
+  if (target) {
+    // nudge main-meal portions a quarter serving at a time (0.5x–2x each) until the day is
+    // as close to the calorie target as quarter servings allow
+    const adj = {};
+    for (const k of MAIN) raw[k].forEach(([, q], i) => { adj[`${k}:${i}`] = q; });
+    let gap = Math.abs(kcalOf(meals) - target);
+    for (let step = 0; step < 60; step++) {
+      let bestKey = null; let bestQ = 0; let bestGap = gap;
+      for (const key of Object.keys(adj)) {
+        const base = raw[key.split(':')[0]][+key.split(':')[1]][1];
+        for (const d of [-0.25, 0.25]) {
+          const q = adj[key] + d;
+          if (q < base * 0.5 || q > base * 2) continue;
+          const g = Math.abs(kcalOf(build({ ...adj, [key]: q })) - target);
+          if (g < bestGap - 1) { bestGap = g; bestKey = key; bestQ = q; }
+        }
+      }
+      if (!bestKey) break;
+      adj[bestKey] = bestQ; gap = bestGap;
+    }
+    meals = build(adj);
   }
   const total = sumNutrition(Object.values(meals).flatMap((m) => m.items));
   return { meals, total, swapNote: nonveg ? NONVEG_NOTES[date.getDay()] : d.swapNote, nonveg };

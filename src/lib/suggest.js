@@ -17,10 +17,10 @@ const SLOT_CATS = {
 function reason(f, g, b) {
   const pPct = f.kcal ? (f.p * 4) / f.kcal : 0;
   if (g.key === 'gainweight' || (b < 18.5)) return f.kcal >= 250 ? 'Energy-dense for healthy gain' : 'Easy extra calories';
-  if (['gain', 'recomp', 'athletic'].includes(g.key) && pPct >= 0.25) return `${Math.round(f.p)} g protein for muscle`;
+  if (['gain', 'recomp', 'athletic'].includes(g.key) && pPct >= 0.25 && f.p >= 8) return `${Math.round(f.p)} g protein for muscle`;
   if (g.key === 'medical') return f.fb >= 4 ? 'High fibre, gentle on blood sugar' : 'Low in refined carbs';
   if (g.key === 'ageing') return f.cat === 'Dairy' ? 'Protein + calcium for bones' : 'Protein to protect muscle';
-  if (g.key === 'lose' || b >= 25) return pPct >= 0.25 ? 'High protein, keeps you full' : f.fb >= 4 ? 'High fibre, low calorie' : 'Light and filling';
+  if (g.key === 'lose' || b >= 25) return pPct >= 0.25 && f.p >= 8 ? 'High protein, keeps you full' : f.fb >= 4 ? 'High fibre, low calorie' : 'Light and filling';
   return 'Balanced choice';
 }
 
