@@ -20,7 +20,7 @@ function snoozed(code) {
 export default function UpdatePrompt() {
   // #update-preview shows the popup in a browser (for checking the design)
   const preview = typeof location !== 'undefined' && location.hash.includes('update-preview');
-  const [info, setInfo] = useState(preview ? { version: '1.1.38', code: 'preview' } : null);
+  const [info, setInfo] = useState(preview ? { code: 'preview' } : null);
   const [state, setState] = useState(''); // '' | downloading | ready | error
 
   useEffect(() => {
@@ -83,7 +83,7 @@ export default function UpdatePrompt() {
               ? 'Restart the app to finish installing. Your meals, photos and goals stay as they are.'
               : state === 'downloading'
                 ? 'Downloading from Google Play… you can keep using the app.'
-                : `Version ${info.version || 'new'} is on Google Play with new features and fixes. Your data stays as it is.`}
+                : `${info.version ? `Version ${info.version} is` : 'A new version is'} on Google Play with new features and fixes. Your data stays as it is.`}
           </p>
           {state === 'error' && <div className="tiny warn">⚠️ The update didn't finish. Try again, or update from the Play Store.</div>}
           <Button className="full" disabled={state === 'downloading'} onClick={update}>

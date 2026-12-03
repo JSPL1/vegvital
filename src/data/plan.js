@@ -113,9 +113,15 @@ export function planForDate(date = new Date(), profile = getState().profile) {
   if (target) {
     // nudge main-meal portions a quarter serving at a time (0.5x–2x each) until the day is
     // as close to the calorie target as quarter servings allow
-    const adj = {};
-    for (const k of MAIN) raw[k].forEach(([, q], i) => { adj[`${k}:${i}`] = q; });
-    let gap = Math.abs(kcalOf(meals) - target);
+    // start from the same quarter-rounded scale on every main dish, so cuts are spread out,
+    // then fine-tune one dish at a time
+    const q4 = (x) => Math.round(x * 4) / 4;
+    const uniform = (sc) => { const a = {}; for (const k of MAIN) raw[k].forEach(([, q], i) => { a[`${k}:${i}`] = Math.max(q * 0.5, Math.min(q * 2, q4(q * sc) || 0.25)); }); return a; };
+    let adj = uniform(1); let gap = Math.abs(kcalOf(meals) - target);
+    for (let sc = 0.5; sc <= 2.0001; sc += 0.05) {
+      const a = uniform(sc); const g = Math.abs(kcalOf(build(a)) - target);
+      if (g < gap) { adj = a; gap = g; }
+    }
     for (let step = 0; step < 60; step++) {
       let bestKey = null; let bestQ = 0; let bestGap = gap;
       for (const key of Object.keys(adj)) {
