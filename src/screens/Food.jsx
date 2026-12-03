@@ -6,7 +6,7 @@ import { foodsForDiet, categoriesForDiet, healthScore, sumNutrition } from '../d
 import { suggestFoods } from '../lib/suggest.js';
 import { goalOf } from '../lib/goals.js';
 import { Story, YourPhotos } from './History.jsx';
-import { MEAL_SLOTS, planForDate, DAILY_RULES, offSlots } from '../data/plan.js';
+import { MEAL_SLOTS, mealSlots, planForDate, DAILY_RULES, offSlots } from '../data/plan.js';
 import { GUIDE } from '../data/guide.js';
 import { Card, stagger, rise, Sheet, Button, Pill, tap } from '../components/ui.jsx';
 
@@ -112,7 +112,7 @@ function Plan({ openScan }) {
         </div>
         <div className="tiny muted">Picked for your goal, BMI ({(profile.weightKg / (profile.heightCm / 100) ** 2).toFixed(1)}) and {profile.diet === 'nonveg' ? 'non-veg' : 'vegetarian'} diet. Portions in the plan are sized for {profile.targetKcal} kcal.</div>
       </Card>
-      {MEAL_SLOTS.map((s) => {
+      {mealSlots(profile).map((s) => {
         const m = plan.meals[s.key];
         const logged = isToday && day.meals[s.key];
         const shown = logged ? logged.items : m.items;

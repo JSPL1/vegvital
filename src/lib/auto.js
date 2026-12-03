@@ -13,7 +13,7 @@ import { runCloudSync } from './photos.js';
 import { pullAll } from './cloud.js';
 import { Health } from '@capgo/capacitor-health';
 import { getState, setState, updateDay, todayKey, getDay } from './store.js';
-import { planForDate, MEAL_SLOTS, offSlots } from '../data/plan.js';
+import { planForDate, mealSlots, offSlots } from '../data/plan.js';
 import { processPending } from './pending.js';
 
 const native = Capacitor.isNativePlatform();
@@ -315,7 +315,7 @@ export function autoLogPlannedMeals() {
   updateDay((d) => {
     const meals = { ...d.meals };
     let changed = false;
-    for (const slot of MEAL_SLOTS) {
+    for (const slot of mealSlots(profile)) {
       if (meals[slot.key] || off.includes(slot.key)) continue;
       if (n >= toMin(slot.end) + 30) {
         meals[slot.key] = { items: plan.meals[slot.key].items, source: 'plan-auto', time: new Date().toISOString() };
@@ -343,7 +343,7 @@ export async function scheduleReminders() {
       list.push({ id: id++, title, body, schedule: { on: { hour, minute }, allowWhileIdle: true }});
     };
     const plan = planForDate();
-    MEAL_SLOTS.filter((s) => !(profile.offSlots || []).includes(s.key)).forEach((s) => {
+    mealSlots(profile).filter((s) => !(profile.offSlots || []).includes(s.key)).forEach((s) => {
       const names = plan.meals[s.key].items.map((i) => i.name).join(', ');
       at(s.time, `${s.icon} ${s.label} time`, `Plan: ${names}. Snap a photo if you eat something else.`);
     });

@@ -6,7 +6,7 @@ import { backupNow, pickAndRestore, backupAgeDays } from '../lib/backup.js';
 import { getSession, logout, api } from '../lib/api.js';
 import { pushNow } from '../lib/sync.js';
 import { liteMode } from '../lib/perf.js';
-import { MEAL_SLOTS } from '../data/plan.js';
+import { mealSlots } from '../data/plan.js';
 import { useTheme, setTheme } from '../lib/theme.js';
 import { GOALS, GOAL_BY_KEY, ACTIVITY, computeTargets, targetsToProfile, recommendGoal, bmrOf, tdeeOf, bmiBand } from '../lib/goals.js';
 import { DietChoice } from '../components/DietPrompt.jsx';
@@ -188,11 +188,21 @@ export default function Settings({ back, toast }) {
 
       <Card>
         <h3>🍽️ Meals I have</h3>
-        <p className="small muted">Turn off a meal you never have (for example Pre-Breakfast). It is not auto-logged or reminded, and its calories move to your other meals. To skip a meal just for today, tap Skip on the Today screen.</p>
-        {MEAL_SLOTS.map((s) => (
-          <Toggle key={s.key} label={`${s.icon} ${s.label} · ${s.time}`} on={!(p.offSlots || []).includes(s.key)}
-            set={(v) => { const cur = p.offSlots || []; updateProfile({ offSlots: v ? cur.filter((k) => k !== s.key) : [...new Set([...cur, s.key])] }); setTimeout(scheduleReminders, 300); }} />
-        ))}
+        <p className="small muted">Set the time you usually eat each meal, or switch off a meal you never have (for example Pre-Breakfast). Reminders and auto-logging follow these times. A switched-off meal is not logged or reminded, and its calories move to your other meals. To skip a meal just for today, tap Skip on the Today screen.</p>
+        {mealSlots(p).map((s) => {
+          const on = !(p.offSlots || []).includes(s.key);
+          return (
+            <div key={s.key} className={`toggle-row meal-time-row ${on ? '' : 'off'}`}>
+              <span className="small grow">{s.icon} {s.label}</span>
+              <input className="input time-in" type="time" value={s.time} disabled={!on} aria-label={`${s.label} time`}
+                onChange={(e) => { if (!e.target.value) return; updateProfile({ mealTimes: { ...(p.mealTimes || {}), [s.key]: e.target.value } }); clearTimeout(window.__mtTimer); window.__mtTimer = setTimeout(scheduleReminders, 1500); }} />
+              <Switch on={on} label={`${s.label} on`} onChange={(v) => { const cur = p.offSlots || []; updateProfile({ offSlots: v ? cur.filter((k) => k !== s.key) : [...new Set([...cur, s.key])] }); setTimeout(scheduleReminders, 300); }} />
+            </div>
+          );
+        })}
+        {p.mealTimes && Object.keys(p.mealTimes).length > 0 && (
+          <button type="button" className="tiny link" onClick={() => { updateProfile({ mealTimes: {} }); setTimeout(scheduleReminders, 300); }}>↺ Back to the plan's usual times</button>
+        )}
       </Card>
 
       <Card>

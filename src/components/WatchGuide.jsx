@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sheet, Pill, Button, tap } from './ui.jsx';
-import { openHealthConnect } from '../lib/auto.js';
+import { openHealthConnect, connectHealth } from '../lib/auto.js';
+import { getState } from '../lib/store.js';
 
 // How each watch's data reaches VegVital. Budget watches can't talk to Health Connect
 // directly, so we route them: watch app → Google Fit → Health Connect → VegVital.
@@ -55,6 +56,20 @@ const BRANDS = [
 export default function WatchGuide({ open, onClose }) {
   const [sel, setSel] = useState(null);
   const b = BRANDS.find((x) => x.id === sel);
+  const [link, setLink] = useState({ busy: false, msg: '' });
+  // step "let VegVital read": asks Health Connect for access (again, if already linked) and syncs,
+  // then says which apps actually sent data
+  const allow = async () => {
+    tap(); setLink({ busy: true, msg: '' });
+    const r = await connectHealth();
+    if (!r.ok) { setLink({ busy: false, msg: `⚠️ ${r.reason || 'Permission not granted'}. Tap again and allow all.` }); return; }
+    const w = getState().watch || {};
+    const src = (w.sources || []).map((s) => s.name);
+    const watchData = w.hr || w.spo2 || w.hrv || w.rhr;
+    setLink({ busy: false, msg: watchData
+      ? `✅ Done. Heart rate is coming in from ${w.device || 'your watch'}.`
+      : `✅ VegVital can read Health Connect. ${src.length ? `Data today came only from ${src.join(', ')}` : 'No app has shared data today'}, so ${b.app} is not sharing yet: do the check below.` });
+  };
   return (
     <Sheet open={open} onClose={() => { setSel(null); onClose(); }} title={b ? `⌚ ${b.name}` : '⌚ Which watch do you have?'}>
       <AnimatePresence mode="wait">
@@ -74,10 +89,20 @@ export default function WatchGuide({ open, onClose }) {
             <div className="row gap wrap"><Pill color={b.color}>App: {b.app}</Pill><Pill color="#00f5a0">{b.level}</Pill></div>
             <ol className="steps">
               {b.steps.map((s, i) => <li key={s}><span className="num">{i + 1}</span><span>{s}</span></li>)}
-              <li><span className="num">{b.steps.length + 1}</span><span>Back in VegVital → Today → <b>Connect via Health Connect</b> → allow all</span></li>
-              <li><span className="num">{b.steps.length + 2}</span><span><b>Check:</b> open Health Connect. <b>{b.app}</b> (or Google Fit) must be in “Your health apps” and allowed to write. Not in the list? Sharing is still off in the watch app, so nothing can reach VegVital yet.</span></li>
+              <li><span className="num">{b.steps.length + 1}</span>
+                <span className="col gap-s">
+                  <span>Let VegVital read Health Connect: tap the button and allow everything.</span>
+                  <Button className="full" disabled={link.busy} onClick={allow}>{link.busy ? 'Checking…' : '⌚ Allow & sync now'}</Button>
+                  {link.msg && <span className="tiny">{link.msg}</span>}
+                </span>
+              </li>
+              <li><span className="num">{b.steps.length + 2}</span>
+                <span className="col gap-s">
+                  <span><b>Check:</b> open Health Connect. <b>{b.app}</b> (or Google Fit) must be in “Your health apps” and allowed to write. Not in the list? Sharing is still off in the watch app, so nothing can reach VegVital yet.</span>
+                  <Button variant="ghost" className="full" onClick={() => openHealthConnect()}>Open Health Connect</Button>
+                </span>
+              </li>
             </ol>
-            <Button variant="ghost" className="full" onClick={() => openHealthConnect()}>Open Health Connect</Button>
             <div className="tip-line small">📊 Syncs: {b.data}</div>
             {b.note && <div className="tiny muted">💡 {b.note}</div>}
             <div className="tiny muted">Menu names can differ slightly between app versions. Data usually appears within a few minutes after the watch app syncs.</div>

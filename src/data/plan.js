@@ -21,6 +21,19 @@ const POST = [['haldi_doodh', 1]];
 const FRUIT = [['fruit_seasonal', 1]];
 const EVE = [['makhana', 1], ['buttermilk', 1]];
 
+/** The meal slots with this user's own times (profile.mealTimes); each meal window is 30 minutes. */
+export function mealSlots(profile = getState().profile) {
+  const own = profile?.mealTimes || {};
+  return MEAL_SLOTS.map((s) => {
+    const t = own[s.key];
+    if (!t || !/^\d{1,2}:\d{2}$/.test(t)) return s;
+    const [h, m] = t.split(':').map(Number);
+    const e = (h * 60 + m + 30) % 1440;
+    const pad = (n) => String(n).padStart(2, '0');
+    return { ...s, time: `${pad(h)}:${pad(m)}`, end: `${pad(Math.floor(e / 60))}:${pad(e % 60)}` };
+  });
+}
+
 // index 0 = Sunday ... 6 = Saturday
 export const WEEK_PLAN = [
   { // Day A
@@ -108,7 +121,7 @@ export function planForDate(date = new Date(), profile = getState().profile, off
   // qty override per main-meal item ("slot:index"), in quarter servings
   const build = (adj = {}) => {
     const meals = {};
-    for (const slot of MEAL_SLOTS) {
+    for (const slot of mealSlots(profile)) {
       const items = isOff.has(slot.key) ? [] : raw[slot.key].map(([id, qty], i) => {
         const fid = nonveg && NONVEG_SWAPS[id] ? NONVEG_SWAPS[id] : id;
         return { ...FOOD_BY_ID[fid], qty: adj[`${slot.key}:${i}`] ?? qty };

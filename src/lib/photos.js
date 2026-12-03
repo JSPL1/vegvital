@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { getState, setState, todayKey } from './store.js';
-import { MEAL_SLOTS } from '../data/plan.js';
+import { MEAL_SLOTS, mealSlots } from '../data/plan.js';
 import { shrinkImage } from './ai.js';
 import { cloudImage, cloudThumb, cloudSetThumb, syncPhotos, cloudDelete, cloudOn } from './cloud.js';
 
@@ -161,7 +161,8 @@ const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + 
 /** Which meal a photo taken at this time most likely belongs to */
 export function slotAt(date) {
   const n = date.getHours() * 60 + date.getMinutes();
-  let best = MEAL_SLOTS[0], diff = 1e9;
-  for (const s of MEAL_SLOTS) { const df = Math.abs(toMin(s.time) - n); if (df < diff) { diff = df; best = s; } }
+  const slots = mealSlots();
+  let best = slots[0], diff = 1e9;
+  for (const s of slots) { const df = Math.abs(toMin(s.time) - n); if (df < diff) { diff = df; best = s; } }
   return best.key;
 }

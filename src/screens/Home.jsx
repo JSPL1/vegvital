@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useStore, updateDay, todayKey, emptyDay } from '../lib/store.js';
 import { dayTotals, burned, macroGoals, dayScore, fmtH, fmtTime } from '../lib/calc.js';
-import { MEAL_SLOTS, planForDate, DAILY_RULES, offSlots } from '../data/plan.js';
+import { mealSlots, planForDate, DAILY_RULES, offSlots } from '../data/plan.js';
 import { suggestFoods } from '../lib/suggest.js';
 import { goalOf } from '../lib/goals.js';
 import WatchCard from '../components/WatchCard.jsx';
@@ -27,7 +27,8 @@ export default function Home({ go, openScan, toast }) {
   const goals = macroGoals(profile);
   const score = dayScore(day, profile);
   const nm = now.getHours() * 60 + now.getMinutes();
-  const next = MEAL_SLOTS.find((s) => !day.meals[s.key] && !off.includes(s.key) && toMin(s.end) + 30 > nm);
+  const slots = mealSlots(profile);
+  const next = slots.find((s) => !day.meals[s.key] && !off.includes(s.key) && toMin(s.end) + 30 > nm);
   const hour = now.getHours();
   const greet = hour < 5 ? 'Late night' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const workStart = toMin(profile.workStart), workEnd = toMin(profile.workEnd);
@@ -213,7 +214,7 @@ export default function Home({ go, openScan, toast }) {
 }
 
 function MealsCard({ day, plan, next, nm, go, openScan, ateAsPlanned, off, offAll, skipMeal, unskipMeal }) {
-  const rows = MEAL_SLOTS.map((s) => {
+  const rows = mealSlots().map((s) => {
     const logged = day.meals[s.key];
     const skipped = !logged && off.includes(s.key);
     const items = logged?.items || plan.meals[s.key].items;

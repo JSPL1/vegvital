@@ -7,7 +7,7 @@ import { analyzeWithProfile, activeProvider, shrinkImage } from '../lib/ai.js';
 import { queuePhoto, importGalleryPhotos } from '../lib/pending.js';
 import { newPhotoId, savePhotoFile, addDiary } from '../lib/photos.js';
 import { dayTotals, burned } from '../lib/calc.js';
-import { MEAL_SLOTS, planForDate } from '../data/plan.js';
+import { MEAL_SLOTS, mealSlots, planForDate } from '../data/plan.js';
 import { sumNutrition, foodsForDiet, healthScore, findFood } from '../data/foods.js';
 import { Button, Ring, CountUp, tap } from '../components/ui.jsx';
 import { findBarcode, lookupBarcode, searchPackaged } from '../lib/foodfacts.js';
@@ -15,8 +15,9 @@ import { findBarcode, lookupBarcode, searchPackaged } from '../lib/foodfacts.js'
 const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 function guessSlot() {
   const d = new Date(); const n = d.getHours() * 60 + d.getMinutes();
-  let best = MEAL_SLOTS[0], diff = 1e9;
-  for (const s of MEAL_SLOTS) { const df = Math.abs(toMin(s.time) - n); if (df < diff) { diff = df; best = s; } }
+  const slots = mealSlots();
+  let best = slots[0], diff = 1e9;
+  for (const s of slots) { const df = Math.abs(toMin(s.time) - n); if (df < diff) { diff = df; best = s; } }
   return best.key;
 }
 
