@@ -1,7 +1,10 @@
 // 7-day rotating ~1650 kcal plan, based on your nutritionist's plan (Sep 2026),
 // converted to 100% vegetarian: every egg / chicken dish swapped for a
 // protein-matched veg dish (paneer, tofu, soya, besan, dal).
+// Non-vegetarian users get the original egg / chicken dishes back (see NONVEG_SWAPS).
 import { FOOD_BY_ID, sumNutrition } from './foods.js';
+import { NONVEG_SWAPS } from './globalFoods.js';
+import { getState } from '../lib/store.js';
 
 export const MEAL_SLOTS = [
   { key: 'pre', label: 'Pre-Breakfast', time: '08:30', end: '09:00', icon: '🌅', color: '#ffd166' },
@@ -63,8 +66,27 @@ export const WEEK_PLAN = [
   },
 ];
 
-export function planForDate(date = new Date()) {
+// Non-veg days: the nutritionist's original egg / chicken dishes.
+const NONVEG_NOTES = [
+  'Rajma → Chicken curry (nutritionist’s original)',
+  'Paneer chilla → Egg-white omelette',
+  'Tofu bhurji → Egg bhurji',
+  null,
+  'Soya curry → Egg curry · Methi paneer → Methi chicken',
+  null,
+  'Paneer roll → Egg roll',
+];
+
+const MAIN = ['breakfast', 'lunch', 'dinner'];
+const q4 = (x) => Math.max(0.5, Math.min(2, Math.round(x * 4) / 4));
+
+/**
+ * The day's plan for this user: veg or non-veg dishes, and main-meal portions scaled so the
+ * day adds up to their calorie target (the base plan is ~1650 kcal).
+ */
+export function planForDate(date = new Date(), profile = getState().profile) {
   const d = WEEK_PLAN[date.getDay()];
+  const nonveg = profile?.diet === 'nonveg';
   const raw = {
     pre: PRE,
     breakfast: d.breakfast,
@@ -74,13 +96,26 @@ export function planForDate(date = new Date()) {
     dinner: d.dinner,
     post: POST,
   };
-  const meals = {};
-  for (const slot of MEAL_SLOTS) {
-    const items = raw[slot.key].map(([id, qty]) => ({ ...FOOD_BY_ID[id], qty }));
-    meals[slot.key] = { ...slot, items, total: sumNutrition(items) };
+  const build = (scale) => {
+    const meals = {};
+    for (const slot of MEAL_SLOTS) {
+      const items = raw[slot.key].map(([id, qty]) => {
+        const fid = nonveg && NONVEG_SWAPS[id] ? NONVEG_SWAPS[id] : id;
+        return { ...FOOD_BY_ID[fid], qty: MAIN.includes(slot.key) && scale !== 1 ? q4(qty * scale) : qty };
+      });
+      meals[slot.key] = { ...slot, items, total: sumNutrition(items) };
+    }
+    return meals;
+  };
+  let meals = build(1);
+  const base = sumNutrition(Object.values(meals).flatMap((m) => m.items)).kcal;
+  const target = profile?.targetKcal || base;
+  if (Math.abs(target - base) / base > 0.08) {
+    const mainK = MAIN.reduce((a, k) => a + meals[k].total.kcal, 0);
+    meals = build(Math.max(0.5, Math.min(2, (target - (base - mainK)) / mainK)));
   }
   const total = sumNutrition(Object.values(meals).flatMap((m) => m.items));
-  return { meals, total, swapNote: d.swapNote };
+  return { meals, total, swapNote: nonveg ? NONVEG_NOTES[date.getDay()] : d.swapNote, nonveg };
 }
 
 export const DAILY_RULES = [

@@ -1,7 +1,9 @@
-// Vegetarian food database (no meat, no fish, no eggs, no alcohol).
+// Food database: Indian vegetarian foods, plus non-veg and global dishes from globalFoods.js
+// (marked nv, shown only to non-vegetarian users). No alcohol.
 // Values per listed serving. kcal, protein (p), carbs (c), fat (f), fibre (fb) in grams.
 // Sources: IFCT 2017 / USDA approximations for typical home-cooked Indian portions.
 import { INDIAN_FOODS, FOOD_HISTORY } from './indianFoods.js';
+import { NONVEG_FOODS, GLOBAL_VEG_FOODS } from './globalFoods.js';
 const F = (id, name, emoji, serving, kcal, p, c, f, fb, cat, tags = []) => ({
   id, name, emoji, serving, kcal, p, c, f, fb, cat, tags,
 });
@@ -187,6 +189,8 @@ const ids = new Set(BASE_FOODS.map((f) => f.id));
 export const FOODS = [
   ...BASE_FOODS.map((f) => (FOOD_HISTORY[f.id] ? { ...f, region: FOOD_HISTORY[f.id][0], about: FOOD_HISTORY[f.id][1] } : f)),
   ...INDIAN_FOODS.filter((f) => !ids.has(f.id)),
+  ...GLOBAL_VEG_FOODS,
+  ...NONVEG_FOODS,
 ];
 
 /** Best match in the food list for a free-text dish name (used to show its story). */
@@ -209,6 +213,19 @@ export function findFood(name) {
 export const FOOD_BY_ID = Object.fromEntries(FOODS.map((f) => [f.id, f]));
 
 export const CATEGORIES = [...new Set(FOODS.map((f) => f.cat))];
+export const categoriesForDiet = (diet) => [...new Set(foodsForDiet(diet).map((f) => f.cat))];
+
+/** True for eggs, poultry, fish, seafood and meat. */
+export function isNonVeg(f) {
+  if (!f) return false;
+  if (f.nv) return true;
+  const n = String(f.name || '').toLowerCase();
+  if (/eggless|eggplant|egg-free/.test(n)) return false;
+  return NON_VEG_WORDS.some((w) => new RegExp(`\\b${w}`).test(n));
+}
+
+/** The bundled food list for a diet: vegetarians never see non-veg items. */
+export function foodsForDiet(diet) { return diet === 'nonveg' ? FOODS : FOODS.filter((f) => !f.nv); }
 
 // Words that must never appear in a vegetarian log. The AI is also told this.
 export const NON_VEG_WORDS = [

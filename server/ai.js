@@ -14,7 +14,8 @@ function resetIfKeysChanged() {
 
 export const aiConfigured = () => !!(key.gemini() || key.groq() || key.claude());
 
-const SYSTEM = `You are a nutrition analyst inside a personal Indian vegetarian health-tracking app.
+const SYSTEM = `You are a nutrition analyst inside a personal Indian health-tracking app.
+Unless the user says they are not vegetarian:
 The user is strictly vegetarian (no meat, fish or eggs), does not smoke and does not drink alcohol.
 They follow a calorie-controlled plan focused on fat loss: high protein, high fibre, measured oil.
 
@@ -29,7 +30,7 @@ const JSON_SHAPE = `Reply ONLY with JSON of this exact shape:
 {"is_food":true,"meal_name":"","items":[{"name":"","emoji":"","portion":"","grams":0,"kcal":0,"protein_g":0,"carbs_g":0,"fat_g":0,"fiber_g":0,"confidence":0.0}],
 "health_score":1-10,"verdict":"one short line","tip":"one actionable tip","contains_non_veg":false,"contains_alcohol":false}`;
 
-const ask = (mealLabel, remainingKcal) => `This is my ${mealLabel || 'meal'}. I have about ${Math.round(remainingKcal ?? 0)} kcal left for today. Analyse it and reply with JSON only.`;
+const ask = (mealLabel, remainingKcal, diet) => `This is my ${mealLabel || 'meal'}. I have about ${Math.round(remainingKcal ?? 0)} kcal left for today.${diet === 'nonveg' ? ' I am NOT vegetarian: I also eat eggs, chicken, fish, seafood and meat, so name those items precisely (e.g. "Chicken curry", "Fish fry", "Boiled egg"). Still set contains_non_veg truthfully.' : ''} Analyse it and reply with JSON only.`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const LIMIT = 20000; // one AI request may take at most 20 s, then the next AI is tried
 const tfetch = (url, opts = {}) => fetch(url, { ...opts, signal: AbortSignal.timeout(opts.ms || LIMIT) });
@@ -83,12 +84,12 @@ async function listGeminiModels() {
   return geminiModels;
 }
 
-async function analyzeGemini({ base64, mediaType, mealLabel, remainingKcal }) {
+async function analyzeGemini({ base64, mediaType, mealLabel, remainingKcal, diet }) {
   const list = await listGeminiModels();
   const order = geminiGood ? [geminiGood, ...list.filter((m) => m !== geminiGood)] : list;
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: SYSTEM + '\n\n' + JSON_SHAPE }] },
-    contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mediaType, data: base64 } }, { text: ask(mealLabel, remainingKcal) }] }],
+    contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mediaType, data: base64 } }, { text: ask(mealLabel, remainingKcal, diet) }] }],
     generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
   });
   let last = '';
@@ -141,7 +142,7 @@ async function listGroqModels() {
   return GROQ_DEFAULTS;
 }
 
-async function analyzeGroq({ base64, mediaType, mealLabel, remainingKcal }) {
+async function analyzeGroq({ base64, mediaType, mealLabel, remainingKcal, diet }) {
   const list = await listGroqModels();
   const order = groqGood ? [groqGood, ...list.filter((m) => m !== groqGood)] : list;
   let last = ''; const all = [];
@@ -155,7 +156,7 @@ async function analyzeGroq({ base64, mediaType, mealLabel, remainingKcal }) {
           model, temperature: 0.2, max_completion_tokens: 1500, response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: SYSTEM + '\n\n' + JSON_SHAPE },
-            { role: 'user', content: [{ type: 'text', text: ask(mealLabel, remainingKcal) }, { type: 'image_url', image_url: { url: `data:${mediaType};base64,${base64}` } }] },
+            { role: 'user', content: [{ type: 'text', text: ask(mealLabel, remainingKcal, diet) }, { type: 'image_url', image_url: { url: `data:${mediaType};base64,${base64}` } }] },
           ],
         }),
       });
@@ -178,7 +179,7 @@ async function analyzeGroq({ base64, mediaType, mealLabel, remainingKcal }) {
 }
 
 // ---------- Anthropic Claude (optional, paid) ----------
-async function analyzeClaude({ base64, mediaType, mealLabel, remainingKcal }) {
+async function analyzeClaude({ base64, mediaType, mealLabel, remainingKcal, diet }) {
   const anthropic = new Anthropic({ apiKey: key.claude() });
   const r = await anthropic.messages.create({
     model: setting('CLAUDE_MODEL', 'claude-haiku-5-5'),
@@ -186,7 +187,7 @@ async function analyzeClaude({ base64, mediaType, mealLabel, remainingKcal }) {
     system: SYSTEM + '\n\n' + JSON_SHAPE,
     messages: [{ role: 'user', content: [
       { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64 } },
-      { type: 'text', text: ask(mealLabel, remainingKcal) },
+      { type: 'text', text: ask(mealLabel, remainingKcal, diet) },
     ] }],
   });
   const data = parseJson(r.content.filter((b) => b.type === 'text').map((b) => b.text).join(''));

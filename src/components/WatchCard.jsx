@@ -47,10 +47,11 @@ export default function WatchCard() {
     );
   }
 
-  const beat = w.hr ? 60 / w.hr : 1;
+  // the heart beats only at the real, synced heart rate; with no reading it stays still
+  const beat = w.hr ? 60 / w.hr : null;
   return (
     <>
-    <Card className="watch" glow="#ff6b6b">
+    <Card className="watch console" glow="#FF4D6D">
       <div className="row-between">
         <span className="b">⌚ {w.device || 'Smartwatch'}</span>
         <motion.button className="sync" whileTap={{ scale: 0.9 }} onClick={sync} disabled={busy}>
@@ -60,8 +61,8 @@ export default function WatchCard() {
       </div>
       <div className="hr-row">
         <div className="heart-wrap">
-          <motion.div className="heart" animate={{ scale: [1, 1.22, 1, 1.12, 1] }} transition={{ repeat: Infinity, duration: beat * 1.0, ease: 'easeInOut' }}>❤️</motion.div>
-          <motion.div className="heart-ring" animate={{ scale: [0.8, 1.6], opacity: [0.6, 0] }} transition={{ repeat: Infinity, duration: beat * 1.0 }} />
+          <motion.div className={`heart ${beat ? '' : 'still'}`} animate={beat ? { scale: [1, 1.22, 1, 1.12, 1] } : { scale: 1 }} transition={beat ? { repeat: Infinity, duration: beat, ease: 'easeInOut' } : {}}>❤️</motion.div>
+          {beat && <motion.div className="heart-ring" animate={{ scale: [0.8, 1.6], opacity: [0.6, 0] }} transition={{ repeat: Infinity, duration: beat }} />}
         </div>
         <div>
           <div className="big"><CountUp value={w.hr || 0} /><small className="muted"> bpm</small></div>

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { Preferences } from '@capacitor/preferences';
+import { computeTargets, targetsToProfile } from './goals.js';
 
 const KEY = 'vegvital-state-v1';
 
@@ -16,8 +17,16 @@ const DEFAULT = {
     sex: 'male',
     heightCm: 170,
     weightKg: 72,
-    goal: 'lose', // lose | maintain | gain
+    goal: 'lose', // lose | maintain | gain (build muscle) | gainweight | recomp | athletic | ageing | medical
+    activity: 'light', // sedentary | light | moderate | active | athlete (TDEE factor)
     targetKcal: 1650,
+    targetProtein: null, // g; null = worked out from weight and goal
+    targetCarbs: null,
+    targetFat: null,
+    targetFibre: null,
+    targetWeightKg: null,
+    planPace: 'steady',
+    autoTargets: true, // daily goals follow BMI / BMR / TDEE; editing a goal turns this off
     waterGoal: 10, // glasses of 250 ml
     stepGoal: 8000,
     sleepGoalH: 8,
@@ -28,7 +37,8 @@ const DEFAULT = {
     autoPlan: true, // auto-log planned meal when its time window passes
     reminders: true,
     aiProvider: 'auto', // auto (the server reads photos) | offline (quick-pick)
-    diet: 'veg', // veg today, 'nonveg' in a future version
+    diet: 'veg', // veg | nonveg
+    dietAsked: false, // existing users are asked veg / non-veg once after the update
   },
   days: {},
   weights: [], // {date, kg}
@@ -47,6 +57,8 @@ export const onChange = (fn) => { changeListeners.add(fn); return () => changeLi
 function cleanProfile(p) {
   const { apiKey, geminiKey, groqKey, neonUrl, ...rest } = p || {};
   if (rest.aiProvider !== 'offline') rest.aiProvider = 'auto';
+  // profiles saved before 1.1 keep their own calorie target (e.g. the nutritionist's 1650)
+  if (p && !('autoTargets' in p)) rest.autoTargets = false;
   return rest;
 }
 
@@ -118,17 +130,21 @@ export function updateDay(fn, key = todayKey()) {
   emit();
 }
 
+const BODY_KEYS = ['age', 'sex', 'heightCm', 'weightKg', 'goal', 'activity', 'autoTargets'];
+
 export function updateProfile(patch) {
-  state = { ...state, profile: { ...state.profile, ...patch } };
+  let profile = { ...state.profile, ...patch };
+  // automatic daily goals follow body, goal and activity changes
+  if (profile.autoTargets && Object.keys(patch).some((k) => BODY_KEYS.includes(k)) && profile.weightKg > 20 && profile.heightCm > 100 && profile.age > 9) {
+    profile = { ...profile, ...targetsToProfile(computeTargets(profile)) };
+  }
+  state = { ...state, profile };
   emit();
 }
 
-/** Mifflin-St Jeor BMR + activity, minus deficit for goal. */
+/** Mifflin-St Jeor BMR × activity (TDEE), adjusted for the goal. */
 export function suggestedKcal(p) {
-  const bmr = 10 * p.weightKg + 6.25 * p.heightCm - 5 * p.age + (p.sex === 'male' ? 5 : -161);
-  const tdee = bmr * 1.4;
-  const adj = p.goal === 'lose' ? -450 : p.goal === 'gain' ? 300 : 0;
-  return Math.round((tdee + adj) / 50) * 50;
+  return computeTargets(p).kcal;
 }
 
 export function bmi(p) {

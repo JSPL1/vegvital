@@ -1,6 +1,6 @@
 # VegVital 🌱
 
-Personal health tracker for a **vegetarian, non-smoking, non-alcoholic** lifestyle: meals from pre-breakfast to post-dinner, water, steps, sleep, work breaks and workouts. It runs as an Android app (Capacitor + React + Framer Motion).
+Personal health tracker for a **non-smoking, non-alcoholic** lifestyle, for **vegetarians and non-vegetarians**: meals from pre-breakfast to post-dinner, water, steps, sleep, work breaks and workouts. It runs as an Android app (Capacitor + React + Framer Motion).
 
 ## What fills itself in
 
@@ -14,6 +14,15 @@ Personal health tracker for a **vegetarian, non-smoking, non-alcoholic** lifesty
 | Water | Reminder every 90 min. One tap adds a glass. |
 
 Each person logs in with their own account. Their data is saved on the server, and nobody enters any API key in the app.
+
+## New in 1.1
+- **Veg or non-veg:** asked at sign-up (and once for existing users), changeable in Settings. Food lists, meal plans, photo results and suggestions follow it.
+- **More goals:** lose fat, maintain, build muscle, gain weight, recomposition, athletic performance, healthy ageing and medical-friendly, with a smart pick from age, height, weight and sex.
+- **Automatic daily goals** from BMI, BMR and TDEE (Mifflin-St Jeor), all editable, plus the projected weight after 1, 3, 6 and 12 months.
+- **Weight-goal planner:** safe weekly pace (at most 1% of body weight a week), days to target, calories, macros and a step-by-step plan.
+- **Photo results you can fix:** rename, delete or add foods from the built-in veg and non-veg list.
+- **History day strip** (Today, Yesterday, then dates) and a redesigned Today screen.
+- **Titanium Aqua light theme**, a matching dark theme, and a sun/moon toggle in the bottom bar (Dark, Light or System in Settings).
 
 ## Install on your phone
 1. Open the repo's **Releases** page on your Android phone.
@@ -48,4 +57,4 @@ Every push to `main` builds a signed APK and a Play Store bundle (`VegVital-play
 `keys/vegvital-release.p12` and its password are **not** in git. They're stored as the GitHub secrets `KEYSTORE_B64` and `KEYSTORE_PASSWORD`. Back up the `keys/` folder: you need the same key for every future update to install over the old app.
 
 ## Roadmap
-- Non-veg mode (the data model already has `profile.diet`)
+- Store screenshots for the Titanium Aqua light theme

@@ -1,7 +1,9 @@
 import { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useStore, updateDay, todayKey, emptyDay } from '../lib/store.js';
-import { FOODS, CATEGORIES, healthScore, sumNutrition, findFood } from '../data/foods.js';
+import { foodsForDiet, categoriesForDiet, healthScore, sumNutrition } from '../data/foods.js';
+import { suggestFoods } from '../lib/suggest.js';
+import { goalOf } from '../lib/goals.js';
 import { Story, YourPhotos } from './History.jsx';
 import { MEAL_SLOTS, planForDate, DAILY_RULES } from '../data/plan.js';
 import { GUIDE } from '../data/guide.js';
@@ -11,11 +13,12 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export default function Food({ openScan }) {
   const [tab, setTab] = useState('plan');
+  const diet = useStore((s) => s.profile.diet);
   return (
     <motion.div className="screen" variants={stagger} initial="hidden" animate="show">
       <motion.header className="top" variants={rise}>
         <h1 className="title">Food</h1>
-        <Pill color="#2ed573">🌱 100% Veg</Pill>
+        {diet === 'nonveg' ? <Pill color="#FF7A59">🍗 Veg + non-veg</Pill> : <Pill color="#20C975">🌱 100% Veg</Pill>}
       </motion.header>
       <motion.div className="seg" variants={rise}>
         {[['plan', 'Meal plan'], ['chart', 'Food chart'], ['guide', 'Eating out']].map(([k, l]) => (
@@ -38,10 +41,12 @@ export default function Food({ openScan }) {
 }
 
 function Plan({ openScan }) {
+  const profile = useStore((s) => s.profile);
   const today = new Date();
   const [dow, setDow] = useState(today.getDay());
   const date = new Date(today); date.setDate(today.getDate() + ((dow - today.getDay() + 7) % 7));
-  const plan = planForDate(date);
+  const plan = planForDate(date, profile);
+  const ideas = suggestFoods(profile, { n: 6 });
   const isToday = dow === today.getDay();
   const day = useStore((s) => s.days[todayKey()]) || emptyDay();
 
@@ -74,7 +79,21 @@ function Plan({ openScan }) {
           <span className="chip fb">Fb {Math.round(plan.total.fb)}g</span>
         </div>
       </Card>
-      {plan.swapNote && <Card className="swap"><span>🔄</span><span className="small">Veg swap: {plan.swapNote}</span></Card>}
+      {plan.swapNote && <Card className="swap"><span>🔄</span><span className="small">{plan.nonveg ? 'Non-veg: ' : 'Veg swap: '}{plan.swapNote}</span></Card>}
+      <Card className="ideas">
+        <div className="row-between"><h3>✨ Best foods for you</h3><span className="tiny muted">{goalOf(profile).icon} {goalOf(profile).label}</span></div>
+        <div className="idea-strip">
+          {ideas.map((f) => (
+            <div key={f.id} className="idea">
+              <span className="food-3d">{f.emoji}</span>
+              <div className="small b ellipsis">{f.name}</div>
+              <div className="tiny muted">{f.kcal} kcal · P{Math.round(f.p)}</div>
+              <div className="tiny idea-why">{f.why}</div>
+            </div>
+          ))}
+        </div>
+        <div className="tiny muted">Picked for your goal, BMI ({(profile.weightKg / (profile.heightCm / 100) ** 2).toFixed(1)}) and {profile.diet === 'nonveg' ? 'non-veg' : 'vegetarian'} diet. Portions in the plan are sized for {profile.targetKcal} kcal.</div>
+      </Card>
       {MEAL_SLOTS.map((s) => {
         const m = plan.meals[s.key];
         const logged = isToday && day.meals[s.key];
@@ -83,7 +102,7 @@ function Plan({ openScan }) {
         return (
           <Card key={s.key} className={`meal ${logged ? 'eaten' : ''}`} glow={s.color}>
             <div className="meal-head">
-              <div className="meal-icon" style={{ background: s.color + '2a' }}>{s.icon}</div>
+              <div className="meal-tile" style={{ "--c": s.color }}>{s.icon}</div>
               <div className="grow">
                 <div className="b">{s.label}</div>
                 <div className="tiny muted">{s.time} – {s.end}{logged ? ` · ${logged.source === 'photo' ? '📸 photo' : logged.source === 'plan-auto' ? 'auto' : 'logged'}` : ''}</div>
@@ -121,13 +140,16 @@ function Plan({ openScan }) {
 }
 
 function Chart() {
+  const diet = useStore((s) => s.profile.diet);
+  const FOODS = foodsForDiet(diet);
+  const CATEGORIES = categoriesForDiet(diet);
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('All');
   const [pick, setPick] = useState(null);
   const list = useMemo(() => FOODS
     .filter((f) => (cat === 'All' || f.cat === cat) && (f.name + ' ' + (f.region || '')).toLowerCase().includes(q.toLowerCase()))
     .map((f) => ({ ...f, score: healthScore(f, f.tags) }))
-    .sort((a, b) => b.score - a.score), [q, cat]);
+    .sort((a, b) => b.score - a.score), [q, cat, diet]);
 
   const add = (slot) => {
     updateDay((d) => {
@@ -141,7 +163,7 @@ function Chart() {
 
   return (
     <div>
-      <div className="search"><span>🔎</span><input placeholder={`Search ${FOODS.length} Indian veg foods, e.g. idli, Odisha…`} value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      <div className="search"><span>🔎</span><input placeholder={`Search ${FOODS.length} foods, e.g. idli, Odisha${diet === 'nonveg' ? ', chicken' : ''}…`} value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <div className="chips-scroll">
         {['All', 'Odisha', 'Street food', 'Breakfast', 'Meals', ...CATEGORIES.filter((c) => !['Odisha', 'Street food', 'Breakfast', 'Meals'].includes(c))].map((c) => (
           <motion.button key={c} whileTap={{ scale: 0.9 }} className={`chipbtn ${cat === c ? 'on' : ''}`} onClick={() => setCat(c)}>{c}</motion.button>
@@ -151,7 +173,7 @@ function Chart() {
         <AnimatePresence>
           {list.map((f) => (
             <motion.div layout key={f.id} className="food-row" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} whileTap={{ scale: 0.97 }} onClick={() => { tap(); setPick(f); }}>
-              <span className="emoji big-emoji">{f.emoji}</span>
+              <span className="food-3d">{f.emoji}</span>
               <div className="grow">
                 <div className="small b">{f.name}</div>
                 <div className="tiny muted">{f.region ? `📍 ${f.region} · ` : ''}{f.serving} · P{f.p} C{f.c} F{f.f}</div>
@@ -169,7 +191,7 @@ function Chart() {
           <div className="col gap">
             <div className="tiny muted">{pick.serving}</div>
             <div className="nutri-grid">
-              {[['kcal', pick.kcal, '#00f5a0'], ['Protein', pick.p + 'g', '#ff6b9d'], ['Carbs', pick.c + 'g', '#ffd166'], ['Fat', pick.f + 'g', '#74b9ff'], ['Fibre', pick.fb + 'g', '#7bed9f'], ['Score', pick.score + '/10', '#fda085']].map(([l, v, c]) => (
+              {[['kcal', pick.kcal, '#00D99A'], ['Protein', pick.p + 'g', '#FF4081'], ['Carbs', pick.c + 'g', '#FFB340'], ['Fat', pick.f + 'g', '#8570FF'], ['Fibre', pick.fb + 'g', '#20C975'], ['Score', pick.score + '/10', '#FF7A59']].map(([l, v, c]) => (
                 <motion.div key={l} className="nutri" style={{ '--c': c }} initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
                   <b>{v}</b><span className="tiny muted">{l}</span>
                 </motion.div>

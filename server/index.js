@@ -155,12 +155,12 @@ app.delete('/api/photos/:id', requireUser, wrap(async (req, res) => {
 
 // ---------- AI food scan ----------
 app.post('/api/scan', requireUser, wrap(async (req, res) => {
-  const { base64, small, mediaType, mealLabel, remainingKcal } = req.body;
+  const { base64, small, mediaType, mealLabel, remainingKcal, diet } = req.body;
   if (!base64 || base64.length < 100) return res.status(400).json({ error: 'No photo' });
   const n = (await q("SELECT count(*)::int AS n FROM scan_log WHERE user_id = $1 AND at > now() - interval '1 day'", [req.user.id]))[0].n;
   if (n >= +setting('SCANS_PER_DAY', '80')) return res.status(429).json({ error: 'Daily photo-reading limit reached. Use quick-pick for now.', busy: true });
   try {
-    const result = await analyzePhoto({ base64, small, mediaType: mediaType || 'image/jpeg', mealLabel, remainingKcal });
+    const result = await analyzePhoto({ base64, small, mediaType: mediaType || 'image/jpeg', mealLabel, remainingKcal, diet: diet === 'nonveg' ? 'nonveg' : 'veg' });
     q('INSERT INTO scan_log (user_id, ok) VALUES ($1, true)', [req.user.id]).catch(() => {});
     res.json(result);
   } catch (e) {

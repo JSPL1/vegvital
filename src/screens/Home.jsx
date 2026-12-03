@@ -1,24 +1,29 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useStore, updateDay, todayKey, emptyDay } from '../lib/store.js';
-import { dayTotals, burned, proteinGoal, dayScore, fmtH, fmtTime } from '../lib/calc.js';
+import { dayTotals, burned, macroGoals, dayScore, fmtH, fmtTime } from '../lib/calc.js';
 import { MEAL_SLOTS, planForDate, DAILY_RULES } from '../data/plan.js';
+import { suggestFoods } from '../lib/suggest.js';
+import { goalOf } from '../lib/goals.js';
 import WatchCard from '../components/WatchCard.jsx';
 import PhotoDiary from '../components/PhotoDiary.jsx';
-import { Ring, CountUp, Card, Bar, stagger, rise, WaterGlass, Sheet, Button, Pill, tap, useNow } from '../components/ui.jsx';
+import { Confetti } from './Move.jsx';
+import { Ring, Gauge, CountUp, Card, Bar, stagger, rise, WaterGlass, MoonScene, Sheet, Button, Pill, tap, useNow } from '../components/ui.jsx';
 
 const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const MACRO_COLORS = { p: ['#FF4081', '#FF7AA8'], c: ['#FFB340', '#FFD27A'], f: ['#8570FF', '#B3A6FF'], fb: ['#20C975', '#6BE3A8'] };
+const inMins = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ''}`);
 
 export default function Home({ go, openScan, toast }) {
   const profile = useStore((s) => s.profile);
   const day = useStore((s) => s.days[todayKey()]) || emptyDay();
   const now = useNow();
   const [sheet, setSheet] = useState(null);
-  const plan = planForDate();
+  const plan = planForDate(now, profile);
   const t = dayTotals(day);
   const out = burned(day, profile.weightKg);
   const left = profile.targetKcal - t.kcal + out;
-  const pGoal = proteinGoal(profile);
+  const goals = macroGoals(profile);
   const score = dayScore(day, profile);
   const nm = now.getHours() * 60 + now.getMinutes();
   const next = MEAL_SLOTS.find((s) => !day.meals[s.key] && toMin(s.end) + 30 > nm);
@@ -28,113 +33,118 @@ export default function Home({ go, openScan, toast }) {
   const workMins = Math.max(0, Math.min(nm, workEnd) - workStart);
   const breaksDue = Math.floor(workMins / 75);
   const rule = DAILY_RULES[now.getDate() % DAILY_RULES.length];
+  const over = left < 0;
+  const ideas = suggestFoods(profile, { slot: next?.key, left, protLeft: goals.p - t.p, n: 4 });
 
   const addWater = (n) => { tap(); updateDay((d) => ({ ...d, water: Math.max(0, (d.water || 0) + n) })); };
+  const ateAsPlanned = (slot) => {
+    tap();
+    updateDay((d) => ({ ...d, meals: { ...d.meals, [slot]: { items: plan.meals[slot].items, source: 'plan', time: new Date().toISOString() } } }));
+    toast?.('✅ Logged as planned');
+  };
 
   return (
     <motion.div className="screen" variants={stagger} initial="hidden" animate="show">
       <motion.header className="top" variants={rise}>
         <div>
           <div className="muted small">{now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}</div>
-          <h1 className="title">{greet}{profile.name ? `, ${profile.name.split(' ')[0]}` : ''} <motion.span className="wave" animate={{ rotate: [0, 18, -8, 18, 0] }} transition={{ duration: 1.6, repeat: Infinity, repeatDelay: 2.5 }}>👋</motion.span></h1>
+          <h1 className="title">{greet}{profile.name ? `, ${profile.name.split(' ')[0]}` : ''} <motion.span className="wave" animate={{ rotate: [0, 18, -8, 18, 0] }} transition={{ duration: 1.6, repeat: 3, repeatDelay: 2.5 }}>👋</motion.span></h1>
         </div>
-        <motion.button className="avatar" whileTap={{ scale: 0.9 }} onClick={() => go('settings')}>
+        <motion.button className="avatar" whileTap={{ scale: 0.9 }} onClick={() => go('settings')} aria-label="Settings and profile">
           {profile.name ? profile.name[0].toUpperCase() : '⚙️'}
         </motion.button>
       </motion.header>
 
-      {/* HERO */}
-      <Card className="hero" glow="#00f5a0">
-        <div className="hero-ring">
-          <Ring size={190} stroke={16} value={t.kcal} max={profile.targetKcal + out} colors={['#00f5a0', '#00d9f5']} id="hero">
-            <div className="big"><CountUp value={Math.abs(left)} /></div>
-            <div className="muted small">{left >= 0 ? 'kcal left' : 'kcal over'}</div>
-          </Ring>
-          <motion.div className="orbit" animate={{ rotate: 360 }} transition={{ duration: 18, repeat: Infinity, ease: 'linear' }}>
-            <span>✦</span>
-          </motion.div>
-        </div>
-        <div className="hero-stats">
-          <div><span className="dot" style={{ background: '#00f5a0' }} />Eaten<b><CountUp value={t.kcal} /></b></div>
-          <div><span className="dot" style={{ background: '#ff6b6b' }} />Burned<b><CountUp value={out} /></b></div>
-          <div><span className="dot" style={{ background: '#ffd166' }} />Target<b>{profile.targetKcal}</b></div>
-          <div className="score">
-            <Ring size={62} stroke={6} value={score} max={100} colors={['#f6d365', '#fda085']} id="score" delay={0.3}>
-              <b><CountUp value={score} /></b>
+      {/* HERO: calorie gauge + day score (separate, never overlapping) */}
+      <Card className="hero">
+        <div className="hero-head">
+          <div>
+            <div className="eyebrow">TODAY’S ENERGY</div>
+            <div className="tiny muted">{goalOf(profile).icon} {goalOf(profile).label} · {profile.diet === 'nonveg' ? '🍗 Non-veg' : '🥦 Veg'}</div>
+          </div>
+          <div className="score-badge-ring" title="Day score">
+            <Ring size={54} stroke={6} value={score} max={100} colors={['#FFB340', '#FF7A59']} id="score" delay={0.3}>
+              <span className="score-num"><CountUp value={score} /></span>
             </Ring>
-            <span className="muted tiny">Day score</span>
+            <span className="tiny muted">Day<br />score</span>
+          </div>
+        </div>
+        <div className="hero-body">
+          <Gauge size={172} stroke={15} value={t.kcal} max={profile.targetKcal + out} over={over} id="hero">
+            <div className="big"><CountUp value={Math.abs(left)} /></div>
+            <div className={`tiny ${over ? 'over-text' : 'muted'}`}>{over ? 'kcal over' : 'kcal left'}</div>
+          </Gauge>
+          <div className="hero-stats">
+            <div><span className="dot" style={{ background: '#00D99A' }} />Eaten<b><CountUp value={t.kcal} /></b></div>
+            <div><span className="dot" style={{ background: '#FF4D6D' }} />Burned<b><CountUp value={out} /></b></div>
+            <div><span className="dot" style={{ background: '#FFB340' }} />Target<b>{profile.targetKcal}</b></div>
+            <div className="hero-mini"><Bar value={t.kcal} max={profile.targetKcal + out} colors={over ? ['#FFB340', '#FF4D6D'] : ['#00D9FF', '#00D99A']} height={6} /></div>
           </div>
         </div>
       </Card>
 
-      {/* MACROS */}
+      {/* MACROS: glass tubes */}
       <Card className="macros">
         {[
-          ['Protein', t.p, pGoal, ['#ff6b9d', '#c44569'], 'g'],
-          ['Carbs', t.c, Math.round(profile.targetKcal * 0.5 / 4), ['#ffd166', '#ff9f43'], 'g'],
-          ['Fat', t.f, Math.round(profile.targetKcal * 0.27 / 9), ['#74b9ff', '#a29bfe'], 'g'],
-          ['Fibre', t.fb, 30, ['#7bed9f', '#2ed573'], 'g'],
-        ].map(([label, v, max, c, u], i) => (
+          ['Protein', t.p, goals.p, MACRO_COLORS.p],
+          ['Carbs', t.c, goals.c, MACRO_COLORS.c],
+          ['Fat', t.f, goals.f, MACRO_COLORS.f],
+          ['Fibre', t.fb, goals.fb, MACRO_COLORS.fb],
+        ].map(([label, v, max, c], i) => (
           <div className="macro" key={label}>
-            <div className="row-between"><span className="small">{label}</span><span className="tiny muted"><b className="white"><CountUp value={v} /></b>/{max}{u}</span></div>
-            <Bar value={v} max={max} colors={c} delay={0.15 * i} />
+            <div className="row-between"><span className="small">{label}</span><span className="tiny muted"><b className="white"><CountUp value={v} /></b>/{max}g</span></div>
+            <Bar value={v} max={max} colors={c} delay={0.15 * i} height={11} />
           </div>
         ))}
       </Card>
 
-      {/* NEXT MEAL */}
-      {next && (
-        <Card className="next" onClick={() => go('food')} glow={next.color}>
-          <div className="next-icon" style={{ background: next.color + '33' }}>
-            <motion.span animate={{ y: [0, -4, 0] }} transition={{ repeat: Infinity, duration: 2 }}>{next.icon}</motion.span>
+      {/* MEALS: one redesigned card — up next, a segment per meal, and the day's list */}
+      <MealsCard day={day} plan={plan} next={next} nm={nm} go={go} openScan={openScan} ateAsPlanned={ateAsPlanned} />
+
+      {/* SUGGESTIONS for this user (goal, BMI, diet) */}
+      {ideas.length > 0 && (
+        <Card className="ideas">
+          <div className="row-between"><h3>✨ Suggested for you</h3><span className="tiny muted">{next ? next.label : 'any time'} · {goalOf(profile).label}</span></div>
+          <div className="idea-strip">
+            {ideas.map((f) => (
+              <div key={f.id} className="idea">
+                <span className="food-3d">{f.emoji}</span>
+                <div className="small b ellipsis">{f.name}</div>
+                <div className="tiny muted">{f.kcal} kcal · P{Math.round(f.p)}</div>
+                <div className="tiny idea-why">{f.why}</div>
+              </div>
+            ))}
           </div>
-          <div className="grow">
-            <div className="tiny muted">UP NEXT · {next.time}</div>
-            <div className="b">{next.label}</div>
-            <div className="small muted ellipsis">{plan.meals[next.key].items.map((i) => i.name).join(' · ')}</div>
-          </div>
-          <div className="kcal-chip">{Math.round(plan.meals[next.key].total.kcal)}<small>kcal</small></div>
         </Card>
       )}
 
       {/* TILES */}
       <div className="grid2">
-        <Card className="tile" onClick={() => setSheet('water')} glow="#4facfe">
-          <div className="tile-head"><span>💧 Water</span><Pill color="#4facfe">{Math.round((day.water || 0) * 0.25 * 10) / 10} L</Pill></div>
+        <Card className="tile" onClick={() => setSheet('water')} glow="#00D9FF">
+          <div className="tile-head"><span>💧 Water</span><Pill color="#0066FF">{Math.round((day.water || 0) * 0.25 * 10) / 10} L</Pill></div>
           <div className="water-row">
             <WaterGlass value={day.water || 0} max={profile.waterGoal} />
             <div>
               <div className="big2"><CountUp value={day.water || 0} /><small>/{profile.waterGoal}</small></div>
-              <motion.button className="plus" whileTap={{ scale: 0.8, rotate: 90 }} onClick={(e) => { e.stopPropagation(); addWater(1); }}>+</motion.button>
+              <motion.button className="plus" aria-label="Add a glass of water" whileTap={{ scale: 0.8, rotate: 90 }} onClick={(e) => { e.stopPropagation(); addWater(1); }}>+</motion.button>
             </div>
           </div>
         </Card>
 
-        <Card className="tile" onClick={() => go('move')} glow="#f093fb">
-          <div className="tile-head"><span>👟 Steps</span><Pill color="#f093fb">{day.stepsSource === 'Health Connect' ? 'auto' : 'sensor'}</Pill></div>
-          <Ring size={96} stroke={10} value={day.steps || 0} max={profile.stepGoal} colors={['#f093fb', '#f5576c']} id="steps" delay={0.2}>
-            <b><CountUp value={day.steps || 0} /></b>
-            <span className="tiny muted">/{profile.stepGoal / 1000}k</span>
-          </Ring>
-        </Card>
+        <StepsTile day={day} profile={profile} go={go} />
 
-        <Card className="tile" onClick={() => setSheet('sleep')} glow="#667eea">
-          <div className="tile-head"><span>😴 Sleep</span>{day.sleep && <Pill color="#a29bfe">auto</Pill>}</div>
-          <div className="moon-wrap">
-            <motion.div className="moon" animate={{ rotate: [-8, 8, -8] }} transition={{ duration: 6, repeat: Infinity }}>🌙</motion.div>
-            {[0, 1, 2].map((i) => (
-              <motion.span key={i} className="zzz" initial={{ opacity: 0, y: 0, x: 0 }} animate={{ opacity: [0, 1, 0], y: -26, x: 12 }} transition={{ duration: 2.4, delay: i * 0.8, repeat: Infinity }}>z</motion.span>
-            ))}
-          </div>
+        <Card className="tile sleep-tile" onClick={() => setSheet('sleep')} glow="#8570FF">
+          <div className="tile-head"><span>😴 Sleep</span>{day.sleep && <Pill color="#8570FF">auto</Pill>}</div>
+          <MoonScene />
           <div className="big2">{day.sleep ? fmtH(day.sleep.mins) : '—'}</div>
           <div className="tiny muted">{day.sleep ? `${fmtTime(day.sleep.start)} → ${fmtTime(day.sleep.end)}` : 'Detected automatically'}</div>
         </Card>
 
-        <Card className="tile" onClick={() => setSheet('work')} glow="#43e97b">
-          <div className="tile-head"><span>💻 Work</span><Pill color="#43e97b">{day.breaks || 0}/{Math.max(breaksDue, 1)} breaks</Pill></div>
+        <Card className="tile" onClick={() => setSheet('work')} glow="#00D99A">
+          <div className="tile-head"><span>💻 Work</span><Pill color="#00B386">{day.breaks || 0}/{Math.max(breaksDue, 1)} breaks</Pill></div>
           <div className="big2">{fmtH(workMins)}</div>
           <div className="tiny muted">{profile.workStart}–{profile.workEnd}</div>
-          <Bar value={workMins} max={workEnd - workStart} colors={['#43e97b', '#38f9d7']} delay={0.3} />
+          <Bar value={workMins} max={workEnd - workStart} colors={['#00D99A', '#00D9FF']} delay={0.3} />
           <div className="tiny muted" style={{ marginTop: 6 }}>{breaksDue > (day.breaks || 0) ? '⚠️ Time to stand & stretch' : '✅ Posture on track'}</div>
         </Card>
       </div>
@@ -143,35 +153,12 @@ export default function Home({ go, openScan, toast }) {
 
       <PhotoDiary toast={toast} />
 
-      {/* TIMELINE */}
-      <Card className="timeline">
-        <div className="row-between"><h3>Today’s meals</h3><span className="tiny muted">auto-logged from plan</span></div>
-        {MEAL_SLOTS.map((s, i) => {
-          const logged = day.meals[s.key];
-          const items = logged?.items || plan.meals[s.key].items;
-          const kcal = items.reduce((a, x) => a + x.kcal * (x.qty || 1), 0);
-          return (
-            <motion.div key={s.key} className={`tl-row ${logged ? 'done' : ''}`} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.3 + i * 0.05 }}>
-              <div className="tl-dot" style={{ '--c': s.color }}>{logged ? '✓' : ''}</div>
-              <div className="grow">
-                <div className="row-between"><b className="small">{s.icon} {s.label}</b><span className="tiny muted">{s.time}</span></div>
-                <div className="tiny muted ellipsis">{items.map((x) => x.name).join(', ')}</div>
-              </div>
-              <div className="tiny b">{Math.round(kcal)}</div>
-              {logged?.source === 'photo' && <span className="tiny">📸</span>}
-              {logged?.pendingId && <span className="tiny" title="AI will refine this">⏳</span>}
-            </motion.div>
-          );
-        })}
-        <Button className="full" onClick={openScan}>📸 Ate something else? Snap it</Button>
-      </Card>
-
       <Card className="tip">
-        <motion.div className="tip-icon" animate={{ scale: [1, 1.15, 1] }} transition={{ repeat: Infinity, duration: 2.5 }}>{rule.icon}</motion.div>
+        <motion.div className="tip-icon" animate={{ scale: [1, 1.15, 1] }} transition={{ repeat: 4, duration: 2.5 }}>{rule.icon}</motion.div>
         <div><div className="tiny muted">TODAY’S HABIT</div><div className="small">{rule.text}</div></div>
       </Card>
 
-      <div style={{ height: 110 }} />
+      <div style={{ height: 120 }} />
 
       <Sheet open={sheet === 'water'} onClose={() => setSheet(null)} title="💧 Hydration">
         <div className="center col">
@@ -193,7 +180,7 @@ export default function Home({ go, openScan, toast }) {
         <div className="col gap">
           <p className="small muted">Work hours {profile.workStart}–{profile.workEnd}. A stand-up reminder arrives every 75 minutes. Completing a Desk Break Reset counts automatically.</p>
           <div className="row-between"><span>Breaks taken</span><b>{day.breaks || 0} / {Math.max(breaksDue, 1)}</b></div>
-          <Bar value={day.breaks || 0} max={Math.max(breaksDue, 1)} colors={['#43e97b', '#38f9d7']} />
+          <Bar value={day.breaks || 0} max={Math.max(breaksDue, 1)} colors={['#00D99A', '#00D9FF']} />
           <ul className="list small">
             <li>👀 20-20-20 rule: every 20 min look 20 ft away for 20 s</li>
             <li>🪑 Feet flat, screen at eye level, elbows 90°</li>
@@ -205,6 +192,85 @@ export default function Home({ go, openScan, toast }) {
         </div>
       </Sheet>
     </motion.div>
+  );
+}
+
+function MealsCard({ day, plan, next, nm, go, openScan, ateAsPlanned }) {
+  const rows = MEAL_SLOTS.map((s) => {
+    const logged = day.meals[s.key];
+    const items = logged?.items || plan.meals[s.key].items;
+    const kcal = items.reduce((a, x) => a + (x.kcal || 0) * (x.qty || 1), 0);
+    return { s, logged, items, kcal };
+  });
+  const done = rows.filter((r) => r.logged).length;
+  const eaten = rows.filter((r) => r.logged).reduce((a, r) => a + r.kcal, 0);
+  const planned = rows.reduce((a, r) => a + r.kcal, 0);
+  const n = next && plan.meals[next.key];
+  const startsIn = next ? toMin(next.time) - nm : 0;
+  return (
+    <Card className="meals-card">
+      <div className="row-between">
+        <div><div className="eyebrow">TODAY’S MEALS</div><div className="small"><b>{done}</b><span className="muted"> of {rows.length} logged · </span><b>{Math.round(eaten)}</b><span className="muted"> / {Math.round(planned)} kcal</span></div></div>
+        <button className="chipbtn" onClick={() => go('food')}>Plan →</button>
+      </div>
+      <div className="meal-segs" aria-hidden="true">
+        {rows.map((r) => <i key={r.s.key} className={r.logged ? 'on' : next?.key === r.s.key ? 'next' : ''} style={{ '--c': r.s.color, flexGrow: Math.max(1, r.kcal) }} />)}
+      </div>
+      {n && (
+        <div className="upnext" style={{ '--c': next.color }}>
+          <div className="upnext-icon"><motion.span animate={{ y: [0, -3, 0] }} transition={{ repeat: 3, duration: 2 }}>{next.icon}</motion.span></div>
+          <div className="grow">
+            <div className="tiny muted">UP NEXT · {next.time}{startsIn > 0 ? ` · in ${inMins(startsIn)}` : ' · now'}</div>
+            <div className="b">{next.label}</div>
+            <div className="upnext-items">{n.items.map((i, k) => <span key={k} className="mini-chip">{i.emoji} {i.name}{i.qty && i.qty !== 1 ? ` ×${i.qty}` : ''}</span>)}</div>
+            <div className="macro-chips"><span className="chip p">P {Math.round(n.total.p)}g</span><span className="chip c">C {Math.round(n.total.c)}g</span><span className="chip f">F {Math.round(n.total.f)}g</span></div>
+          </div>
+          <div className="kcal-chip">{Math.round(n.total.kcal)}<small>kcal</small></div>
+        </div>
+      )}
+      {n && (
+        <div className="row gap">
+          <Button className="grow" onClick={() => ateAsPlanned(next.key)}>✓ Ate as planned</Button>
+          <Button variant="ghost" onClick={() => openScan(next.key)}>📸 Snap it</Button>
+        </div>
+      )}
+      <div className="meal-list">
+        {rows.map(({ s, logged, items, kcal }, i) => (
+          <motion.div key={s.key} className={`meal-row ${logged ? 'done' : ''} ${next?.key === s.key ? 'is-next' : ''}`} style={{ '--c': s.color }}
+            initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.2 + i * 0.04 }}>
+            <div className="meal-tile">{s.icon}</div>
+            <div className="grow">
+              <div className="row-between"><b className="small">{s.label}</b><span className="tiny muted">{s.time}</span></div>
+              <div className="tiny muted ellipsis">{items.map((x) => x.name).join(', ')}</div>
+            </div>
+            <div className="tiny b meal-kcal">{Math.round(kcal)}</div>
+            <div className="meal-state">{logged ? (logged.source === 'photo' ? '📸' : logged.pendingId ? '⏳' : '✓') : ''}</div>
+          </motion.div>
+        ))}
+      </div>
+      {!n && <Button className="full" onClick={() => openScan()}>📸 Ate something else? Snap it</Button>}
+    </Card>
+  );
+}
+
+function StepsTile({ day, profile, go }) {
+  const steps = day.steps || 0;
+  const reached = steps >= profile.stepGoal && profile.stepGoal > 0;
+  const [party, setParty] = useState(false);
+  const shown = useRef(false);
+  useEffect(() => {
+    if (reached && !shown.current) { shown.current = true; setParty(true); const t = setTimeout(() => setParty(false), 2600); return () => clearTimeout(t); }
+  }, [reached]);
+  return (
+    <Card className="tile steps-tile" onClick={() => go('move')} glow="#FF4081">
+      <div className="tile-head"><span>👟 Steps</span><Pill color={reached ? '#00B386' : '#D6336C'}>{reached ? '🎉 goal' : day.stepsSource === 'Health Connect' ? 'auto' : 'sensor'}</Pill></div>
+      <Gauge size={108} stroke={9} value={steps} max={profile.stepGoal} colors={['#FF4081', '#8570FF']} warn={['#00D99A', '#00D9FF']} over={reached} id="steps" delay={0.2} ticks={32}>
+        <span className="shoe">👟</span>
+        <b className="steps-num"><CountUp value={steps} /></b>
+        <span className="tiny muted">/{(profile.stepGoal / 1000).toFixed(profile.stepGoal % 1000 ? 1 : 0)}k</span>
+      </Gauge>
+      <AnimatePresence>{party && <motion.div className="tile-party" initial={{ opacity: 1 }} exit={{ opacity: 0 }}><Confetti n={24} /></motion.div>}</AnimatePresence>
+    </Card>
   );
 }
 

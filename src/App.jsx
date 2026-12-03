@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import { useStore } from './lib/store.js';
 import { startAutomation } from './lib/auto.js';
 import { loadSession, loggedIn, onSession } from './lib/api.js';
 import { pullFromServer, startSync } from './lib/sync.js';
 import { replaceState } from './lib/store.js';
+import { useTheme, toggleTheme } from './lib/theme.js';
 import Login from './screens/Login.jsx';
 import Home from './screens/Home.jsx';
 import Food from './screens/Food.jsx';
@@ -13,16 +14,13 @@ import Move, { Confetti } from './screens/Move.jsx';
 import Insights from './screens/Insights.jsx';
 import History from './screens/History.jsx';
 import Settings, { Onboarding } from './screens/Settings.jsx';
-import { Toast, tap } from './components/ui.jsx';
+import DietPrompt from './components/DietPrompt.jsx';
+import { NAV_ICONS, SunMoon } from './components/NavIcons.jsx';
+import { Toast, Shutter, tap, PRESS, RECOVER } from './components/ui.jsx';
 
-const TABS = [
-  ['home', 'Today', '◉'],
-  ['food', 'Food', '🍽'],
-  ['scan', '', '📸'],
-  ['history', 'History', '📅'],
-  ['move', 'Move', '⚡'],
-  ['insights', 'Stats', '📊'],
-];
+// Three items each side of the centred camera shutter.
+const LEFT = [['home', 'Today'], ['food', 'Food'], ['history', 'History']];
+const RIGHT = [['move', 'Move'], ['insights', 'Stats']];
 
 // Login first; after that the app works as before, with data saved to the user's account.
 export default function Root() {
@@ -36,14 +34,29 @@ export default function Root() {
     loadSession().then(() => (loggedIn() ? enter() : setPhase('login')));
     return onSession(() => { if (!loggedIn()) { replaceState(null); setPhase('login'); } });
   }, []);
-  if (phase === 'loading') return null;
-  if (phase === 'login') return <Login onDone={async () => { try { await pullFromServer(); } catch { /* offline */ } startSync(); setPhase('app'); }} />;
-  return <App />;
+  let body = null;
+  if (phase === 'login') body = <Login onDone={async () => { try { await pullFromServer(); } catch { /* offline */ } startSync(); setPhase('app'); }} />;
+  if (phase === 'app') body = <App />;
+  return <MotionConfig reducedMotion="user">{body}</MotionConfig>;
+}
+
+function NavTab({ k, label, tab, go }) {
+  const on = tab === k;
+  return (
+    <motion.button className={`tab ${on ? 'on' : ''}`} onClick={() => go(k)} aria-label={label} aria-current={on ? 'page' : undefined}
+      whileTap={{ scale: 0.9, transition: PRESS }} transition={RECOVER}>
+      {on && <motion.div layoutId="tabglow" className="tab-glow" transition={{ type: 'spring', stiffness: 420, damping: 32 }} />}
+      <motion.span className="tab-icon" animate={{ y: on ? -2 : 0, scale: on ? 1.08 : 1 }} transition={RECOVER}>{NAV_ICONS[k]}</motion.span>
+      <span className="tab-label">{label}</span>
+    </motion.button>
+  );
 }
 
 function App() {
   const onboarded = useStore((s) => s.onboarded);
+  const dietAsked = useStore((s) => s.profile.dietAsked);
   const pendingDone = useStore((s) => s.pendingDone);
+  const { theme } = useTheme();
   // #tab=food etc. opens a tab directly (used for store screenshots and links)
   const [tab, setTab] = useState(() => (location.hash.match(/tab=(\w+)/) || [])[1] || 'home');
   const [prev, setPrev] = useState('home');
@@ -71,28 +84,24 @@ function App() {
       <Toast msg={toast} />
       <AnimatePresence mode="wait">
         <motion.main key={tab} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.22 }}>
-          {tab === 'home' && <Home go={go} openScan={() => go('scan')} toast={setToast} />}
+          {tab === 'home' && <Home go={go} openScan={(slot) => go('scan', slot)} toast={setToast} />}
           {tab === 'food' && <Food openScan={(slot) => go('scan', slot)} />}
           {tab === 'move' && <Move startId={moveStart} clearStart={() => setMoveStart(null)} />}
-          {tab === 'insights' && <Insights />}
+          {tab === 'insights' && <Insights go={go} />}
           {tab === 'history' && <History toast={setToast} />}
           {tab === 'settings' && <Settings back={() => setTab(prev === 'settings' ? 'home' : prev)} toast={setToast} />}
         </motion.main>
       </AnimatePresence>
 
-      <nav className="tabbar">
-        {TABS.map(([k, label, icon]) => k === 'scan' ? (
-          <motion.button key={k} className="fab" whileTap={{ scale: 0.88 }} onClick={() => go('scan')}
-            animate={{ boxShadow: ['0 0 0 0 rgba(0,245,160,.55)', '0 0 0 14px rgba(0,245,160,0)'] }} transition={{ repeat: Infinity, duration: 1.8 }}>
-            <span>{icon}</span>
-          </motion.button>
-        ) : (
-          <button key={k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => go(k)}>
-            {tab === k && <motion.div layoutId="tabglow" className="tab-glow" transition={{ type: 'spring', stiffness: 420, damping: 32 }} />}
-            <motion.span className="tab-icon" animate={{ scale: tab === k ? 1.15 : 1, y: tab === k ? -2 : 0 }}>{icon}</motion.span>
-            <span className="tab-label">{label}</span>
-          </button>
-        ))}
+      <nav className="tabbar" aria-label="Main">
+        {LEFT.map(([k, l]) => <NavTab key={k} k={k} label={l} tab={tab} go={go} />)}
+        <div className="dock-center"><Shutter onClick={() => go('scan')} /></div>
+        {RIGHT.map(([k, l]) => <NavTab key={k} k={k} label={l} tab={tab} go={go} />)}
+        <motion.button className="tab theme-tab" onClick={() => { tap(); toggleTheme(); }} aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+          whileTap={{ scale: 0.88, rotate: -20, transition: PRESS }} transition={RECOVER}>
+          <span className="tab-icon"><SunMoon light={theme === 'light'} /></span>
+          <span className="tab-label">{theme === 'light' ? 'Light' : 'Dark'}</span>
+        </motion.button>
       </nav>
 
       <AnimatePresence>
@@ -104,6 +113,7 @@ function App() {
         )}
       </AnimatePresence>
       {party && <div className="party"><Confetti n={50} /></div>}
+      {!dietAsked && <DietPrompt />}
     </div>
   );
 }

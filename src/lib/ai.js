@@ -13,7 +13,7 @@ export async function analyzeWithProfile(profile, { base64, mediaType = 'image/j
   onStatus?.('Reading your plate…');
   try {
     let small; try { small = (await shrinkImage('data:image/jpeg;base64,' + base64, 544)).base64; } catch { /* optional */ }
-    return await api('/api/scan', { method: 'POST', timeout: 90000, body: { base64, small, mediaType, mealLabel, remainingKcal } });
+    return await api('/api/scan', { method: 'POST', timeout: 90000, body: { base64, small, mediaType, mealLabel, remainingKcal, diet: profile?.diet === 'nonveg' ? 'nonveg' : 'veg' } });
   } catch (e) {
     // busy AI or no internet: the caller saves the photo and it is read automatically later
     if (e.busy || e.offline || e.status >= 500 || e.status === 429) e.busy = true;

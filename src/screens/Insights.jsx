@@ -2,21 +2,25 @@ import { motion } from 'framer-motion';
 import { useStore, lastNDays, emptyDay, bmi } from '../lib/store.js';
 import { dayTotals, dayScore, proteinGoal, fmtH } from '../lib/calc.js';
 import { Card, stagger, rise, CountUp, Ring, Pill } from '../components/ui.jsx';
+import { PlannerCard } from '../components/Planner.jsx';
+import { bmiBand } from '../lib/goals.js';
 
+// Bevelled 3D bars. The scale starts at zero and the goal line sits in the same plot area as the
+// bars, so heights are true to the data.
 function Bars({ data, goal, colors, unit = '', fmt = (v) => Math.round(v) }) {
   const max = Math.max(goal || 0, ...data.map((d) => d.v), 1) * 1.1;
   return (
     <div className="bars">
-      {goal ? <div className="goal-line" style={{ bottom: `${(goal / max) * 100}%` }} /> : null}
-      {data.map((d, i) => (
-        <div className="bar-col" key={i}>
-          <div className="bar-track">
-            <motion.div className="bar-v" style={{ background: `linear-gradient(180deg, ${colors[0]}, ${colors[1]})` }}
+      <div className="bars-plot">
+        {goal ? <div className="goal-line" style={{ bottom: `${(goal / max) * 100}%` }}><span>{fmt(goal)}{unit}</span></div> : null}
+        {data.map((d, i) => (
+          <div className="bar-track" key={i}>
+            <motion.div className="bar-v" title={`${d.l}: ${fmt(d.v)}${unit}`} style={{ background: `linear-gradient(180deg, ${colors[0]}, ${colors[1]})` }}
               initial={{ height: 0 }} animate={{ height: `${(d.v / max) * 100}%` }} transition={{ delay: i * 0.07, type: 'spring', stiffness: 120, damping: 16 }} />
           </div>
-          <span className="tiny muted">{d.l}</span>
-        </div>
-      ))}
+        ))}
+      </div>
+      <div className="bars-labels">{data.map((d, i) => <span key={i} className="tiny muted">{d.l}</span>)}</div>
     </div>
   );
 }
@@ -48,7 +52,7 @@ export default function Insights() {
   const workoutsTotal = Object.values(days).reduce((a, d) => a + (d.workouts?.length || 0), 0);
   const b = bmi(profile);
   const badges = [
-    ['🔥', 'Streak 3', streak >= 3], ['🌱', 'Veg pro', logged >= 5], ['📸', 'Snapper', photos >= 5],
+    ['🔥', 'Streak 3', streak >= 3], [profile.diet === 'nonveg' ? '🥗' : '🌱', profile.diet === 'nonveg' ? 'Food logger' : 'Veg pro', logged >= 5], ['📸', 'Snapper', photos >= 5],
     ['💪', '10 workouts', workoutsTotal >= 10], ['💧', 'Hydrated', water.filter((w) => w.v >= profile.waterGoal).length >= 3], ['😴', 'Sleep king', avgSleep >= 7],
   ];
 
@@ -57,24 +61,26 @@ export default function Insights() {
       <motion.header className="top" variants={rise}><h1 className="title">Insights</h1><Pill color="#ffd166">🔥 {streak} day streak</Pill></motion.header>
 
       <Card className="hero insights-hero" glow="#f6d365">
-        <Ring size={130} stroke={12} value={avgScore} max={100} colors={['#f6d365', '#fda085']} id="avg">
+        <Ring size={130} stroke={12} value={avgScore} max={100} colors={['#FFB340', '#FF7A59']} id="avg">
           <div className="big"><CountUp value={avgScore} /></div><div className="tiny muted">weekly score</div>
         </Ring>
         <div className="col gap-s">
-          <div className="small">⚖️ {profile.weightKg} kg · BMI <b>{b.toFixed(1)}</b></div>
+          <div className="small">⚖️ {profile.weightKg} kg · BMI <b style={{ color: bmiBand(b).color }}>{b.toFixed(1)}</b></div>
           <div className="small">😴 Avg sleep <b>{fmtH(avgSleep * 60)}</b></div>
           <div className="small">🍽️ Days logged <b>{logged}/7</b></div>
           <div className="small">📸 Photo meals <b>{photos}</b></div>
         </div>
       </Card>
 
-      <Card><div className="row-between"><h3>Calories</h3><span className="tiny muted">target {profile.targetKcal}</span></div><Bars data={kcal} goal={profile.targetKcal} colors={['#00f5a0', '#00d9f5']} /></Card>
-      <Card><div className="row-between"><h3>Protein</h3><span className="tiny muted">goal {proteinGoal(profile)} g</span></div><Bars data={prot} goal={proteinGoal(profile)} colors={['#ff6b9d', '#c44569']} unit="g" /></Card>
+      <PlannerCard />
+
+      <Card><div className="row-between"><h3>Calories</h3><span className="tiny muted">target {profile.targetKcal}</span></div><Bars data={kcal} goal={profile.targetKcal} colors={['#00D9FF', '#00D99A']} /></Card>
+      <Card><div className="row-between"><h3>Protein</h3><span className="tiny muted">goal {proteinGoal(profile)} g</span></div><Bars data={prot} goal={proteinGoal(profile)} colors={['#FF4081', '#C2185B']} unit="g" /></Card>
       <div className="grid2">
-        <Card><h3>Steps</h3><Bars data={steps} goal={profile.stepGoal} colors={['#f093fb', '#f5576c']} fmt={(v) => `${Math.round(v / 1000)}k`} /></Card>
-        <Card><h3>Sleep</h3><Bars data={sleep} goal={profile.sleepGoalH} colors={['#667eea', '#764ba2']} unit="h" fmt={(v) => v.toFixed(0)} /></Card>
+        <Card><h3>Steps</h3><Bars data={steps} goal={profile.stepGoal} colors={['#FF7AA8', '#8570FF']} fmt={(v) => `${Math.round(v / 1000)}k`} /></Card>
+        <Card><h3>Sleep</h3><Bars data={sleep} goal={profile.sleepGoalH} colors={['#8570FF', '#5B47D6']} unit="h" fmt={(v) => v.toFixed(0)} /></Card>
       </div>
-      <Card><h3>Water (glasses)</h3><Bars data={water} goal={profile.waterGoal} colors={['#4facfe', '#00f2fe']} /></Card>
+      <Card><h3>Water (glasses)</h3><Bars data={water} goal={profile.waterGoal} colors={['#00D9FF', '#0066FF']} /></Card>
 
       {weights.length > 1 && (
         <Card><h3>Weight trend</h3>

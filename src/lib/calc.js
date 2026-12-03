@@ -19,7 +19,18 @@ export function burned(day, kg = 70) {
 }
 
 export function proteinGoal(p) {
+  if (p.targetProtein) return Math.round(p.targetProtein);
   return Math.round(p.weightKg * (p.goal === 'gain' ? 1.6 : 1.2));
+}
+
+/** Daily macro targets (g): the user's own numbers, or a split of the calorie target. */
+export function macroGoals(p) {
+  return {
+    p: proteinGoal(p),
+    c: Math.round(p.targetCarbs || (p.targetKcal * 0.5) / 4),
+    f: Math.round(p.targetFat || (p.targetKcal * 0.27) / 9),
+    fb: Math.round(p.targetFibre || 30),
+  };
 }
 
 /** 0-100 daily score blending food, water, steps, sleep, workout */

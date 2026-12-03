@@ -8,7 +8,7 @@ import { queuePhoto, importGalleryPhotos } from '../lib/pending.js';
 import { newPhotoId, savePhotoFile, addDiary } from '../lib/photos.js';
 import { dayTotals, burned } from '../lib/calc.js';
 import { MEAL_SLOTS, planForDate } from '../data/plan.js';
-import { sumNutrition, FOODS, healthScore } from '../data/foods.js';
+import { sumNutrition, foodsForDiet, healthScore, findFood } from '../data/foods.js';
 import { Button, Ring, CountUp, tap } from '../components/ui.jsx';
 import { findBarcode, lookupBarcode, searchPackaged } from '../lib/foodfacts.js';
 
@@ -192,7 +192,7 @@ export default function Scan({ onClose, initialSlot, go }) {
 
         {stage === 'result' && res && (
           <motion.div key="r" className="scan-panel result" initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 200, damping: 22 }}>
-            {res.contains_non_veg && <div className="alert">⚠️ This looks like it may contain non-veg. Double-check before eating.</div>}
+            {res.contains_non_veg && profile.diet !== 'nonveg' && <div className="alert">⚠️ This looks like it may contain non-veg. Double-check before eating.</div>}
             {res.contains_alcohol && <div className="alert">🚫 Alcohol detected — not part of your plan.</div>}
             <div className="row gap center-v">
               <Ring size={92} stroke={9} value={res.health_score} max={10} colors={res.health_score >= 7 ? ['#00f5a0', '#00d9f5'] : res.health_score >= 4 ? ['#ffd166', '#ff9f43'] : ['#ff6b6b', '#ee5253']} id="hs">
@@ -210,22 +210,10 @@ export default function Scan({ onClose, initialSlot, go }) {
               <span className="chip f">F {Math.round(total.f)}g</span>
               <span className="chip fb">Fb {Math.round(total.fb)}g</span>
             </div>
-            <div className="items">
-              {res.items.map((it, i) => (
-                <motion.div key={it.id} className="item" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.2 + i * 0.08 }}>
-                  <span className="emoji">{it.emoji}</span>
-                  <div className="grow"><div className="small">{it.name}</div><div className="tiny muted">{it.serving}{it.confidence < 0.6 ? ' · unsure' : ''}</div></div>
-                  <div className="qty">
-                    <button onClick={() => setQty(i, Math.max(0, +(it.qty - 0.5).toFixed(1)))}>−</button>
-                    <span>{it.qty}×</span>
-                    <button onClick={() => setQty(i, +(it.qty + 0.5).toFixed(1))}>+</button>
-                  </div>
-                  <b className="tiny">{Math.round(it.kcal * it.qty)}</b>
-                </motion.div>
-              ))}
-            </div>
+            <div className="row-between"><b className="small">Foods found ({res.items.length})</b><span className="tiny muted">tap a name to rename</span></div>
+            <ItemEditor items={res.items} diet={profile.diet} onChange={(items) => setRes((r) => ({ ...r, items }))} />
             <div className="tip-line small">💡 {res.tip}</div>
-            <Button className="full" onClick={save}>✓ Save to {MEAL_SLOTS.find((s) => s.key === slot)?.label}</Button>
+            <Button className="full" disabled={!res.items.length} onClick={save}>✓ Save to {MEAL_SLOTS.find((s) => s.key === slot)?.label}</Button>
           </motion.div>
         )}
       </AnimatePresence>
@@ -238,8 +226,80 @@ const SNACK = ['Snack', 'Fruit', 'Drinks', 'Breakfast', 'Sweets', 'Dairy'];
 const MAIN = ['Dal', 'Sabzi', 'Grains', 'Protein', 'Dairy', 'Snack'];
 const CAT_ORDER = { pre: ['Nuts', 'Drinks', 'Fruit'], breakfast: ['Breakfast', 'Dairy', 'Protein', 'Fruit', 'Drinks'], msnack: SNACK, lunch: MAIN, esnack: SNACK, dinner: MAIN, post: ['Dairy', 'Drinks', 'Fruit', 'Sweets'] };
 
+/**
+ * The foods found in a photo: rename (tap the name), change the amount, delete,
+ * or add a missing food by searching the bundled food list (veg + non-veg for non-veg users).
+ */
+function ItemEditor({ items, diet, onChange }) {
+  const [editing, setEditing] = useState(null);
+  const [draft, setDraft] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [q, setQ] = useState('');
+  const foods = foodsForDiet(diet);
+  const hits = q.trim().length >= 2 ? foods.filter((f) => (f.name + ' ' + (f.region || '') + ' ' + f.cat).toLowerCase().includes(q.trim().toLowerCase())).slice(0, 12) : [];
+  const set = (i, patch) => onChange(items.map((it, j) => (j === i ? { ...it, ...patch } : it)));
+  const startEdit = (i) => { tap(); setEditing(i); setDraft(items[i].name); };
+  const finishEdit = () => { if (editing != null && draft.trim()) set(editing, { name: draft.trim() }); setEditing(null); };
+  const match = editing != null && draft.trim().length > 2 ? findFood(draft) : null;
+  const remove = (i) => { tap(); onChange(items.filter((_, j) => j !== i)); };
+  const add = (f) => { tap(); onChange([...items, { ...f, id: 'add_' + f.id + '_' + Math.random().toString(36).slice(2, 6), qty: 1, confidence: 1 }]); setQ(''); setAdding(false); };
+  return (
+    <div className="items editor">
+      <AnimatePresence initial={false}>
+        {items.map((it, i) => (
+          <motion.div key={it.id || i} layout className="item" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -40, height: 0, padding: 0 }} transition={{ delay: 0.05 * i }}>
+            <span className="emoji">{it.emoji || '🍽️'}</span>
+            <div className="grow">
+              {editing === i ? (
+                <>
+                  <input className="input input-s" autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={finishEdit} onKeyDown={(e) => e.key === 'Enter' && finishEdit()} aria-label="Food name" />
+                  {match && match.name.toLowerCase() !== draft.trim().toLowerCase() && (
+                    <button className="tiny link" onMouseDown={(e) => e.preventDefault()} onClick={() => { set(i, { name: match.name, emoji: match.emoji, serving: match.serving, kcal: match.kcal, p: match.p, c: match.c, f: match.f, fb: match.fb, confidence: 1 }); setEditing(null); }}>
+                      Use “{match.name}” ({match.kcal} kcal) from the food list
+                    </button>
+                  )}
+                </>
+              ) : (
+                <button className="item-name small" onClick={() => startEdit(i)}>{it.name} <span className="tiny muted">✎</span></button>
+              )}
+              <div className="item-sub">
+                <span className="tiny muted grow ellipsis">{it.serving}{it.confidence < 0.6 ? ' · unsure' : ''}</span>
+                <div className="qty">
+                  <button aria-label="Less" onClick={() => set(i, { qty: Math.max(0.5, +((it.qty || 1) - 0.5).toFixed(1)) })}>−</button>
+                  <span>{it.qty || 1}×</span>
+                  <button aria-label="More" onClick={() => set(i, { qty: +((it.qty || 1) + 0.5).toFixed(1) })}>+</button>
+                </div>
+                <b className="tiny item-kcal">{Math.round((it.kcal || 0) * (it.qty || 1))}<small>kcal</small></b>
+              </div>
+            </div>
+            <button className="item-del" aria-label={`Remove ${it.name}`} onClick={() => remove(i)}>✕</button>
+          </motion.div>
+        ))}
+      </AnimatePresence>
+      {!items.length && <div className="tiny muted center-text">No foods left — add one below.</div>}
+      {adding ? (
+        <div className="col gap-s">
+          <div className="search"><span>🔎</span><input autoFocus placeholder={`Search ${foods.length} foods${diet === 'nonveg' ? ' (veg + non-veg)' : ''}…`} value={q} onChange={(e) => setQ(e.target.value)} /><button className="tiny muted" onClick={() => { setAdding(false); setQ(''); }}>Cancel</button></div>
+          {hits.map((f) => (
+            <button key={f.id} className="add-hit" onClick={() => add(f)}>
+              <span className="emoji">{f.emoji}</span>
+              <span className="grow small left">{f.name}<span className="tiny muted"> · {f.serving}</span></span>
+              <b className="tiny">{f.kcal} kcal</b><span className="add-plus">＋</span>
+            </button>
+          ))}
+          {q.trim().length >= 2 && !hits.length && <div className="tiny muted">No match. Try another name.</div>}
+        </div>
+      ) : (
+        <button className="add-food" onClick={() => { tap(); setAdding(true); }}>＋ Add a food the photo missed</button>
+      )}
+    </div>
+  );
+}
+
 // Free, offline: tap what's on the plate (your plan's items for this meal come first).
 function QuickPick({ slot, onDone, onSetup, queued, reason }) {
+  const diet = useStore((s) => s.profile.diet);
+  const FOODS = foodsForDiet(diet);
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState([]);
   const [packaged, setPackaged] = useState({ q: '', items: [], busy: false, err: '' });
