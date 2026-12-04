@@ -12,6 +12,7 @@ import { GOALS, GOAL_BY_KEY, ACTIVITY, computeTargets, targetsToProfile, recomme
 import { DietChoice } from '../components/DietPrompt.jsx';
 import { PlannerCard, Projection } from '../components/Planner.jsx';
 import { Card, stagger, rise, Button, Pill, Switch, Seg, tap } from '../components/ui.jsx';
+import { AboutCard } from '../components/WhatsNew.jsx';
 
 function Field({ label, children }) {
   return <label className="field"><span className="tiny muted">{label}</span>{children}</label>;
@@ -246,6 +247,7 @@ export default function Settings({ back, toast }) {
         </ul>
         <Button variant="danger" onClick={() => { if (confirm("Delete all logged days? Profile is kept.")) { setState({ days: {}, weights: [] }); toast("Cleared"); } }}>Clear history</Button>
       </Card>
+      <AboutCard />
       <div className="tiny muted center-text">VegVital 1.1 · made for you 💚</div>
       <div className="tiny muted center-text" style={{ marginTop: 4 }}>Packaged-food data © <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">Open Food Facts</a> contributors, ODbL</div>
       <div style={{ height: 120 }} />

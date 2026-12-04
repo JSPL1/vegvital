@@ -1,0 +1,18 @@
+// What's new: shown once after each update (WhatsNew popup) and any time in Settings → About & updates.
+// Newest first. Edit the first entry with every release.
+export const WHATS_NEW = [
+  {
+    title: 'Heart rate straight from your band',
+    items: [
+      '📶 Da Halo and other bands: Today → watch card → “Read heart rate from my band (Bluetooth)”. Live heart rate, low / average / high and the day’s trend, while VegVital is open. Your band stays paired with its own app.',
+      '⌚ The watch card shows readable app names, and the watch guide explains which bands can share with Health Connect.',
+      '🍽️ Set your own time for every meal in Settings → Meals I have. Reminders and auto-logging follow it.',
+      '⏭️ Skip a meal today, or turn one off for good; the other meals adjust to your calories.',
+      '⚡ Lite mode keeps the app smooth on phones with 4 GB RAM or less.',
+    ],
+  },
+];
+
+export const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.vegvital.app';
+// always the newest build's APK (GitHub release asset)
+export const APK_URL = 'https://github.com/JSPL1/vegvital/releases/latest/download/VegVital.apk';

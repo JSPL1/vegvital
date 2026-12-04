@@ -18,6 +18,7 @@ import History from './screens/History.jsx';
 import Settings, { Onboarding } from './screens/Settings.jsx';
 import DietPrompt from './components/DietPrompt.jsx';
 import UpdatePrompt from './components/UpdatePrompt.jsx';
+import WhatsNew from './components/WhatsNew.jsx';
 import { NAV_ICONS, SunMoon } from './components/NavIcons.jsx';
 import { Toast, Shutter, tap, PRESS, RECOVER } from './components/ui.jsx';
 
@@ -120,6 +121,7 @@ function App() {
       {party && <div className="party"><Confetti n={50} /></div>}
       {!dietAsked && <DietPrompt />}
       {dietAsked && !scan && <UpdatePrompt />}
+      {dietAsked && !scan && <WhatsNew />}
     </div>
   );
 }

@@ -65,13 +65,16 @@ jobs:
             VegVital.apk
             VegVital-play.aab
 
-      - name: Publish Play bundle (VegVital installs and updates only from Google Play)
+      - name: Publish Play bundle and APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.1.${{ github.run_number }}
-          name: VegVital 1.1.${{ github.run_number }} (Play bundle)
+          name: VegVital 1.1.${{ github.run_number }}
           body: |
-            **VegVital-play.aab** — upload this in Google Play Console (closed testing / production).
-            No APK is published here on purpose: install and update VegVital only from Google Play,
-            otherwise a newer sideloaded APK blocks Play updates ("Something went wrong").
-          files: VegVital-play.aab
+            **VegVital-play.aab**: upload this in Google Play Console (closed testing / production).
+            **VegVital.apk**: for phones without Google Play (the app links to the newest one).
+            A phone that installed from Google Play should keep updating from Play: the APK is signed
+            with a different key than Play's copy, so it cannot install over it (uninstall first).
+          files: |
+            VegVital-play.aab
+            VegVital.apk
