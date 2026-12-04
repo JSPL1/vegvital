@@ -1,0 +1,292 @@
+package com.vegvital.app;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothGatt;
+import android.bluetooth.BluetoothGattCallback;
+import android.bluetooth.BluetoothGattCharacteristic;
+import android.bluetooth.BluetoothGattDescriptor;
+import android.bluetooth.BluetoothGattService;
+import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothProfile;
+import android.bluetooth.le.BluetoothLeScanner;
+import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanFilter;
+import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
+import android.content.Context;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelUuid;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Reads live heart rate straight from a fitness band over Bluetooth LE, using the standard
+ * Heart Rate service (0x180D) that many budget bands (e.g. Da Halo / Moyoung bands) expose next to
+ * their own private protocol. Works while the band stays paired with its own app: Android lets two
+ * apps share one Bluetooth link. Only heart rate and battery are read; nothing is written to the band.
+ */
+@CapacitorPlugin(
+    name = "BandLink",
+    permissions = {
+        @Permission(alias = "ble", strings = { Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT }),
+        @Permission(alias = "bleOld", strings = { Manifest.permission.ACCESS_FINE_LOCATION }),
+    }
+)
+public class BandLinkPlugin extends Plugin {
+    private static final UUID HR_SERVICE = uuid16(0x180D);
+    private static final UUID HR_MEASUREMENT = uuid16(0x2A37);
+    private static final UUID BATTERY_SERVICE = uuid16(0x180F);
+    private static final UUID BATTERY_LEVEL = uuid16(0x2A19);
+    private static final UUID CCCD = uuid16(0x2902);
+    private static final long SCAN_MS = 12000;
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private BluetoothGatt gatt;
+    private PluginCall pending;          // the connect() call waiting for a band
+    private final List<BluetoothDevice> candidates = new ArrayList<>();
+    private BluetoothLeScanner scanner;
+    private ScanCallback scanCb;
+    private String wantAddress;
+
+    private static UUID uuid16(int v) {
+        return UUID.fromString(String.format("0000%04x-0000-1000-8000-00805f9b34fb", v));
+    }
+
+    private String alias() { return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? "ble" : "bleOld"; }
+
+    private BluetoothAdapter adapter() {
+        BluetoothManager m = (BluetoothManager) getContext().getSystemService(Context.BLUETOOTH_SERVICE);
+        return m == null ? null : m.getAdapter();
+    }
+
+    @PluginMethod
+    public void connect(PluginCall call) {
+        if (getPermissionState(alias()) != PermissionState.GRANTED) {
+            requestPermissionForAlias(alias(), call, "permDone");
+            return;
+        }
+        start(call);
+    }
+
+    @PermissionCallback
+    private void permDone(PluginCall call) {
+        if (getPermissionState(alias()) == PermissionState.GRANTED) start(call);
+        else call.reject("Bluetooth permission not allowed", "PERMISSION");
+    }
+
+    @SuppressLint("MissingPermission")
+    private void start(PluginCall call) {
+        BluetoothAdapter a = adapter();
+        if (a == null) { call.reject("This phone has no Bluetooth", "NO_BT"); return; }
+        if (!a.isEnabled()) { call.reject("Bluetooth is off. Turn it on and try again", "BT_OFF"); return; }
+        closeGatt();
+        stopScan();
+        if (pending != null) pending.reject("Replaced by a new connect", "REPLACED");
+        pending = call;
+        call.setKeepAlive(true);
+        wantAddress = call.getString("address");
+        candidates.clear();
+
+        // 1) the remembered band
+        if (wantAddress != null && BluetoothAdapter.checkBluetoothAddress(wantAddress)) {
+            candidates.add(a.getRemoteDevice(wantAddress));
+        }
+        // 2) devices already connected by another app (the band's own app holds the link)
+        BluetoothManager m = (BluetoothManager) getContext().getSystemService(Context.BLUETOOTH_SERVICE);
+        for (BluetoothDevice d : m.getConnectedDevices(BluetoothProfile.GATT)) addCandidate(d);
+        // 3) paired devices that are low-energy
+        for (BluetoothDevice d : a.getBondedDevices()) {
+            if (d.getType() == BluetoothDevice.DEVICE_TYPE_LE || d.getType() == BluetoothDevice.DEVICE_TYPE_DUAL) addCandidate(d);
+        }
+        if (!candidates.isEmpty()) tryNext();
+        else scan();
+    }
+
+    private void addCandidate(BluetoothDevice d) {
+        for (BluetoothDevice c : candidates) if (c.getAddress().equals(d.getAddress())) return;
+        candidates.add(d);
+    }
+
+    /** Nothing known yet: look for any band advertising the Heart Rate service. */
+    @SuppressLint("MissingPermission")
+    private void scan() {
+        BluetoothAdapter a = adapter();
+        scanner = a == null ? null : a.getBluetoothLeScanner();
+        if (scanner == null) { fail("Bluetooth scan is not available", "NO_SCAN"); return; }
+        state("scanning", null);
+        scanCb = new ScanCallback() {
+            @Override public void onScanResult(int type, ScanResult r) {
+                BluetoothDevice d = r.getDevice();
+                stopScan();
+                candidates.add(d);
+                tryNext();
+            }
+            @Override public void onScanFailed(int code) { stopScan(); fail("Bluetooth scan failed (" + code + ")", "SCAN_FAILED"); }
+        };
+        List<ScanFilter> f = Collections.singletonList(new ScanFilter.Builder().setServiceUuid(new ParcelUuid(HR_SERVICE)).build());
+        scanner.startScan(f, new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scanCb);
+        main.postDelayed(() -> {
+            if (scanCb != null) { stopScan(); fail("No band found. Keep the band close and its Bluetooth on", "NOT_FOUND"); }
+        }, SCAN_MS);
+    }
+
+    @SuppressLint("MissingPermission")
+    private void stopScan() {
+        if (scanner != null && scanCb != null) {
+            try { scanner.stopScan(scanCb); } catch (Exception ignored) { }
+        }
+        scanCb = null;
+    }
+
+    /** Connect to the next candidate and keep it only if it has the Heart Rate service. */
+    @SuppressLint("MissingPermission")
+    private void tryNext() {
+        if (candidates.isEmpty()) {
+            if (scanCb == null && pending != null && gatt == null) scan();
+            return;
+        }
+        BluetoothDevice d = candidates.remove(0);
+        state("connecting", d);
+        gatt = d.connectGatt(getContext(), false, callback, BluetoothDevice.TRANSPORT_LE);
+        // a device that never answers must not block the others
+        final BluetoothGatt g = gatt;
+        main.postDelayed(() -> { if (gatt == g && pending != null) { closeGatt(); tryNext(); } }, 10000);
+    }
+
+    private final BluetoothGattCallback callback = new BluetoothGattCallback() {
+        @SuppressLint("MissingPermission")
+        @Override public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
+            if (newState == BluetoothProfile.STATE_CONNECTED) {
+                g.discoverServices();
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                g.close();
+                if (g != gatt) return;
+                gatt = null;
+                if (pending != null) main.post(() -> tryNext());
+                else state("disconnected", g.getDevice());
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        @Override public void onServicesDiscovered(BluetoothGatt g, int status) {
+            BluetoothGattService hr = g.getService(HR_SERVICE);
+            BluetoothGattCharacteristic m = hr == null ? null : hr.getCharacteristic(HR_MEASUREMENT);
+            if (m == null) {   // not a heart-rate band: try the next device
+                main.post(() -> { if (g == gatt) { closeGatt(); tryNext(); } });
+                return;
+            }
+            g.setCharacteristicNotification(m, true);
+            BluetoothGattDescriptor d = m.getDescriptor(CCCD);
+            if (d != null) {
+                d.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+                if (!g.writeDescriptor(d)) readBattery(g);
+            } else readBattery(g);
+            if (pending != null) {
+                JSObject r = info(g.getDevice());
+                PluginCall c = pending;
+                pending = null;
+                c.setKeepAlive(false);
+                c.resolve(r);
+            }
+            state("connected", g.getDevice());
+        }
+
+        @Override public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) { readBattery(g); }
+
+        @Override public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
+            if (BATTERY_LEVEL.equals(c.getUuid()) && status == BluetoothGatt.GATT_SUCCESS && c.getValue() != null && c.getValue().length > 0) {
+                JSObject o = new JSObject();
+                o.put("battery", c.getValue()[0] & 0xff);
+                notifyListeners("battery", o);
+            }
+        }
+
+        @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) {
+            if (!HR_MEASUREMENT.equals(c.getUuid())) return;
+            byte[] v = c.getValue();
+            if (v == null || v.length < 2) return;
+            int bpm = (v[0] & 0x01) != 0 && v.length >= 3 ? ((v[1] & 0xff) | ((v[2] & 0xff) << 8)) : (v[1] & 0xff);
+            if (bpm <= 0) return;   // 0 = band not measuring right now
+            JSObject o = new JSObject();
+            o.put("bpm", bpm);
+            o.put("at", System.currentTimeMillis());
+            notifyListeners("heartRate", o);
+        }
+    };
+
+    @SuppressLint("MissingPermission")
+    private void readBattery(BluetoothGatt g) {
+        BluetoothGattService s = g.getService(BATTERY_SERVICE);
+        BluetoothGattCharacteristic c = s == null ? null : s.getCharacteristic(BATTERY_LEVEL);
+        if (c != null) g.readCharacteristic(c);
+    }
+
+    @SuppressLint("MissingPermission")
+    private JSObject info(BluetoothDevice d) {
+        JSObject o = new JSObject();
+        if (d == null) return o;
+        o.put("address", d.getAddress());
+        String n = null;
+        try { n = d.getName(); } catch (SecurityException ignored) { }
+        o.put("name", n);
+        return o;
+    }
+
+    private void state(String s, BluetoothDevice d) {
+        JSObject o = info(d);
+        o.put("state", s);
+        notifyListeners("state", o);
+    }
+
+    private void fail(String msg, String code) {
+        if (pending != null) {
+            PluginCall c = pending;
+            pending = null;
+            c.setKeepAlive(false);
+            c.reject(msg, code);
+        }
+        state("disconnected", null);
+    }
+
+    @SuppressLint("MissingPermission")
+    private void closeGatt() {
+        if (gatt != null) {
+            BluetoothGatt g = gatt;
+            gatt = null;
+            try { g.disconnect(); g.close(); } catch (Exception ignored) { }
+        }
+    }
+
+    @PluginMethod
+    public void disconnect(PluginCall call) {
+        stopScan();
+        candidates.clear();
+        if (pending != null) { pending.setKeepAlive(false); pending.reject("Stopped", "STOPPED"); pending = null; }
+        closeGatt();
+        state("disconnected", null);
+        call.resolve();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        stopScan();
+        closeGatt();
+    }
+}

@@ -1,0 +1,90 @@
+// Live heart rate read straight from a band over Bluetooth (native BandLinkPlugin), for bands whose
+// own app does not share with Health Connect (e.g. Da Halo bands). Uses the band's standard Heart
+// Rate service, so the band can stay paired with its own app. Only real readings are stored.
+import { useSyncExternalStore } from 'react';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { App } from '@capacitor/app';
+import { getState, setState, todayKey } from './store.js';
+
+const BandLink = registerPlugin('BandLink');
+export const bandSupported = Capacitor.getPlatform() === 'android';
+
+const KEEP_EVERY = 30e3; // store at most one reading per 30 s (the band sends about one a second)
+
+// live status, kept out of the saved state: { state, name, bpm, at, battery, error }
+let live = { state: 'off' };
+const subs = new Set();
+const setLive = (p) => { live = { ...live, ...p }; subs.forEach((f) => f()); };
+export const useBand = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => live);
+
+let listening = false;
+async function listen() {
+  if (listening) return;
+  listening = true;
+  await BandLink.addListener('state', (s) => setLive({ state: s.state, ...(s.name ? { name: s.name } : {}) }));
+  await BandLink.addListener('battery', (b) => setLive({ battery: b.battery }));
+  await BandLink.addListener('heartRate', (h) => { setLive({ bpm: h.bpm, at: h.at }); keep(h.bpm, h.at); });
+}
+
+/** Adds a reading to today's watch data (heart rate, low / avg / high, hourly trend). */
+function keep(bpm, at) {
+  const w = getState().watch || {};
+  const today = todayKey();
+  const list = w.day === today && Array.isArray(w.bandHr) ? w.bandHr : [];
+  const last = list[list.length - 1];
+  if (last && at - last[0] < KEEP_EVERY) return;
+  const next = [...list, [at, bpm]].slice(-3000);
+  const v = next.map((x) => x[1]);
+  const buckets = Array(24).fill(null);
+  next.forEach(([t, b]) => { const h = new Date(t).getHours(); buckets[h] = buckets[h] == null ? b : (buckets[h] + b) / 2; });
+  const band = getState().band || {};
+  const base = w.day === today ? w : { device: w.device };
+  setState({ watch: {
+    ...base, day: today, bandHr: next,
+    hr: bpm, hrAt: new Date(at).toISOString(),
+    hrMin: Math.min(...v), hrMax: Math.max(...v), hrAvg: Math.round(v.reduce((a, b) => a + b, 0) / v.length),
+    hrTrend: buckets.map((x) => (x == null ? 0 : Math.round(x))),
+    device: band.name || w.device, lastSync: new Date().toISOString(),
+  } });
+}
+
+const MESSAGES = {
+  PERMISSION: 'Allow "Nearby devices" for VegVital, then tap again',
+  BT_OFF: 'Bluetooth is off. Turn it on and tap again',
+  NOT_FOUND: 'No band found. Open Da Halo once so the band is connected, keep it close, then tap again',
+};
+
+/** Finds the band (the remembered one, one another app is connected to, or a nearby one) and listens. */
+export async function connectBand() {
+  if (!bandSupported) return { ok: false, reason: 'Works in the Android app' };
+  await listen();
+  setLive({ state: 'connecting', error: '' });
+  try {
+    const r = await BandLink.connect({ address: getState().band?.address });
+    setState({ band: { address: r.address, name: r.name || 'Band', on: true } });
+    setLive({ state: 'connected', name: r.name || 'Band' });
+    return { ok: true, name: r.name };
+  } catch (e) {
+    const reason = MESSAGES[e?.code] || e?.message || 'Could not connect';
+    setLive({ state: 'off', error: reason });
+    return { ok: false, reason };
+  }
+}
+
+export async function disconnectBand(forget = false) {
+  if (!bandSupported) return;
+  try { await BandLink.disconnect(); } catch { /* ignore */ }
+  setLive({ state: 'off', bpm: null });
+  if (forget) setState({ band: { ...(getState().band || {}), on: false } });
+}
+
+/** Reconnects to the saved band while the app is open; lets go of it in the background. */
+export function startBand() {
+  if (!bandSupported) return;
+  if (getState().band?.on) connectBand();
+  App.addListener('appStateChange', ({ isActive }) => {
+    if (!getState().band?.on) return;
+    if (isActive) connectBand();
+    else disconnectBand();
+  });
+}

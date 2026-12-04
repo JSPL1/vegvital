@@ -657,3 +657,8 @@ select.input option { background: var(--bg2); color: var(--text); }
 .meal-time-row .time-in { width: 108px; padding: 8px 10px; flex-shrink: 0; }
 .meal-time-row.off .small { opacity: .5; }
 .steps .gap-s { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }
+
+/* live band over Bluetooth */
+.band-row { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 4px; }
+.band-row.on { padding: 10px 12px; border-radius: 14px; background: rgba(46, 213, 115, 0.12); border: 1px solid rgba(46, 213, 115, 0.35); }
+.band-row .link { align-self: flex-start; }

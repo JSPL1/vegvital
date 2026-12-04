@@ -4,12 +4,41 @@ import { useStore } from '../lib/store.js';
 import { connectHealth, syncHealth, openHealthConnect, appName } from '../lib/auto.js';
 import { Card, Sparkline, CountUp, Button } from './ui.jsx';
 import WatchGuide from './WatchGuide.jsx';
+import { bandSupported, useBand, connectBand, disconnectBand } from '../lib/band.js';
 
 const ago = (iso) => {
   if (!iso) return 'never';
   const m = Math.round((Date.now() - new Date(iso)) / 60000);
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
 };
+
+/** Live heart rate straight from the band over Bluetooth, for bands whose app keeps data to itself. */
+function BandRow() {
+  const b = useBand();
+  const saved = useStore((s) => s.band);
+  const [busy, setBusy] = useState(false);
+  if (!bandSupported) return null;
+  const go = async () => { setBusy(true); await connectBand(); setBusy(false); };
+  if (b.state === 'connected') {
+    const fresh = b.bpm && Date.now() - b.at < 15000;
+    return (
+      <div className="band-row on">
+        <span className="small">📶 <b>{b.name || saved?.name || 'Band'}</b>{b.battery != null ? ` · 🔋 ${b.battery}%` : ''}</span>
+        <span className="tiny muted">{fresh ? `Live: ${b.bpm} bpm from the band` : 'Connected. Start a heart-rate check on the band (or wear it snugly) and readings appear here.'}</span>
+        <button type="button" className="tiny link" onClick={() => disconnectBand(true)}>Stop reading the band</button>
+      </div>
+    );
+  }
+  return (
+    <div className="band-row">
+      <button type="button" className="btn btn-dark full" disabled={busy || b.state === 'connecting' || b.state === 'scanning'} onClick={go}>
+        {busy || b.state === 'connecting' || b.state === 'scanning' ? 'Looking for your band…' : '📶 Read heart rate from my band (Bluetooth)'}
+      </button>
+      <span className="tiny muted">For Da Halo and other bands that don’t share with Health Connect. Your band stays paired with its own app.</span>
+      {b.error && <span className="tiny warn">⚠️ {b.error}</span>}
+    </div>
+  );
+}
 
 export default function WatchCard({ compact = false }) {
   const connected = useStore((s) => s.healthConnected);
@@ -39,6 +68,7 @@ export default function WatchCard({ compact = false }) {
           </div>
         </div>
         <Button className="full" onClick={connect} disabled={busy}>{busy ? 'Connecting…' : 'Connect via Health Connect'}</Button>
+        <BandRow />
         <button className="tiny link watch-help" onClick={() => setGuide(true)}>Da Halo, Noise, boAt, Fire-Boltt or other band? See setup steps →</button>
         {msg && <div className="tiny warn" style={{ marginTop: 8 }}>⚠️ {msg}. Make sure your watch app has Health Connect sync turned on.</div>}
       </Card>
@@ -77,6 +107,7 @@ export default function WatchCard({ compact = false }) {
         <div><span className="tiny muted">HRV</span><b>{w.hrv ?? '—'}</b><span className="tiny muted">ms</span></div>
         <div><span className="tiny muted">Distance</span><b>{w.km ?? '—'}</b><span className="tiny muted">km</span></div>
       </div>
+      <BandRow />
       {!hasWatch && (
         <div className="watch-missing">
           <div className="small b">⚠️ No data from your watch yet</div>

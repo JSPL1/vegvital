@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import { useStore } from './lib/store.js';
 import { startAutomation } from './lib/auto.js';
+import { startBand } from './lib/band.js';
 import { liteMode } from './lib/perf.js';
 import { loadSession, loggedIn, onSession } from './lib/api.js';
 import { pullFromServer, startSync } from './lib/sync.js';
@@ -69,7 +70,7 @@ function App() {
   const [toast, setToast] = useState('');
   const [party, setParty] = useState(false);
 
-  useEffect(() => { startAutomation(); }, []);
+  useEffect(() => { startAutomation(); startBand(); }, []);
   useEffect(() => { if (pendingDone) setToast(`✨ AI updated ${pendingDone.count} meal${pendingDone.count > 1 ? 's' : ''} from your saved photo${pendingDone.count > 1 ? 's' : ''}`); }, [pendingDone?.at]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 2800); return () => clearTimeout(t); }, [toast]);
 
