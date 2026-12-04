@@ -4,7 +4,7 @@ import { useStore } from '../lib/store.js';
 import { connectHealth, syncHealth, openHealthConnect, appName } from '../lib/auto.js';
 import { Card, Sparkline, CountUp, Button } from './ui.jsx';
 import WatchGuide from './WatchGuide.jsx';
-import { bandSupported, useBand, connectBand, disconnectBand } from '../lib/band.js';
+import { bandSupported, useBand, connectBand, disconnectBand, refreshBand } from '../lib/band.js';
 
 const ago = (iso) => {
   if (!iso) return 'never';
@@ -38,14 +38,12 @@ function BandRow() {
   if (!bandSupported) return null;
   const go = async () => { setBusy(true); await connectBand(); setBusy(false); };
   if (b.state === 'connected') {
+    // name, battery and the stop link sit in the card header; here only the latest results
     const fresh = b.bpm && Date.now() - b.at < 15000;
     return (
-      <div className="band-row on">
-        <span className="small">📶 <b>{b.name || saved?.name || 'Band'}</b>{b.battery != null ? ` · 🔋 ${b.battery}%` : ''}</span>
-        <span className="tiny muted">{fresh ? `Live: ${b.bpm} bpm from the band` : 'Connected. Start a heart-rate check on the band (or wear it snugly) and readings appear here.'}</span>
+      <div className="band-live">
+        {fresh && <span className="tiny muted">Live: {b.bpm} bpm from {b.name || saved?.name || 'the band'}</span>}
         <BandResults />
-        <span className="tiny muted">SpO₂, stress and HRV: tap “Click to measure” in Da Halo (or let the band measure on its own) and the result appears here too.</span>
-        <button type="button" className="tiny link" onClick={() => disconnectBand(true)}>Stop reading the band</button>
       </div>
     );
   }
@@ -74,7 +72,11 @@ export default function WatchCard({ compact = false }) {
     setMsg(r.ok ? '' : r.reason || 'Permission not granted');
     setBusy(false);
   };
-  const sync = async () => { setBusy(true); await syncHealth(); setBusy(false); };
+  const band = useBand();
+  const savedBand = useStore((s) => s.band);
+  const bandOn = bandSupported && band.state === 'connected';
+  // refresh: Health Connect, plus the band's waiting readings (and a reconnect if it dropped)
+  const sync = async () => { setBusy(true); await Promise.all([syncHealth(), refreshBand()]); setBusy(false); };
 
   if (!connected) {
     return (
@@ -105,11 +107,17 @@ export default function WatchCard({ compact = false }) {
     <>
     <Card className={`watch console ${compact ? 'compact' : ''}`} glow="#FF4D6D">
       <div className="row-between">
-        <span className="b">⌚ {(hasWatch && appName(w.device)) || 'Smartwatch'}</span>
-        <motion.button className="sync" whileTap={{ scale: 0.9 }} onClick={sync} disabled={busy} aria-label="Sync now">
-          <motion.span animate={busy ? { rotate: 360 } : { rotate: 0 }} transition={busy ? { repeat: Infinity, duration: 0.8, ease: 'linear' } : {}}>⟳</motion.span>
-          <span className="tiny muted">{busy ? 'syncing' : ago(w.lastSync)}</span>
-        </motion.button>
+        <span className="b">
+          ⌚ {(hasWatch && appName(w.device)) || 'Smartwatch'}
+          {bandOn && <span className="band-badge">📶 {band.name || savedBand?.name || 'Band'}{band.battery != null ? ` · 🔋 ${band.battery}%` : ''}</span>}
+        </span>
+        <div className="sync-col">
+          <motion.button className="sync" whileTap={{ scale: 0.9 }} onClick={sync} disabled={busy} aria-label="Sync now">
+            <motion.span animate={busy ? { rotate: 360 } : { rotate: 0 }} transition={busy ? { repeat: Infinity, duration: 0.8, ease: 'linear' } : {}}>⟳</motion.span>
+            <span className="tiny muted">{busy ? 'syncing' : ago(w.lastSync)}</span>
+          </motion.button>
+          {bandOn && <button type="button" className="tiny link" onClick={() => disconnectBand(true)}>Stop reading the band</button>}
+        </div>
       </div>
       <div className="hr-row">
         <div className="heart-wrap">
@@ -128,7 +136,7 @@ export default function WatchCard({ compact = false }) {
         <div><span className="tiny muted">Distance</span><b>{w.km ?? '—'}</b><span className="tiny muted">km</span></div>
       </div>
       <BandRow />
-      {!hasWatch && (
+      {!hasWatch && !bandOn && (
         <div className="watch-missing">
           <div className="small b">⚠️ No data from your watch yet</div>
           <div className="tiny muted">

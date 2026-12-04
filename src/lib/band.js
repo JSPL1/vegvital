@@ -24,7 +24,31 @@ async function listen() {
   await BandLink.addListener('state', (s) => setLive({ state: s.state, ...(s.name ? { name: s.name } : {}) }));
   await BandLink.addListener('battery', (b) => setLive({ battery: b.battery }));
   await BandLink.addListener('heartRate', (h) => { setLive({ bpm: h.bpm, at: h.at }); keep(h.bpm, h.at); });
-  await BandLink.addListener('reading', (r) => result(r.type, r.value, r.at));
+  await BandLink.addListener('reading', (r) => { if (fresh(`r${r.type}:${r.at}`)) result(r.type, r.value, r.at); });
+}
+
+// a reading can arrive twice: live, and again from the plugin's outbox
+const seen = new Set();
+const fresh = (k) => { if (seen.has(k)) return false; seen.add(k); if (seen.size > 2000) seen.clear(); return true; };
+
+/** Collects what the band sent while VegVital was in the background (e.g. measuring in Da Halo). */
+export async function collectBand() {
+  if (!bandSupported) return { connected: false };
+  try {
+    const { items = [], connected } = await BandLink.drain();
+    for (const o of items) {
+      if (o.kind === 'reading' && fresh(`r${o.type}:${o.at}`)) result(o.type, o.value, o.at);
+      if (o.kind === 'heartRate') keep(o.bpm, o.at);
+    }
+    return { connected };
+  } catch { return { connected: false }; }
+}
+
+/** Refresh: picks up waiting readings, and reconnects if the band dropped. */
+export async function refreshBand() {
+  if (!bandSupported || !getState().band?.on) return;
+  const { connected } = await collectBand();
+  if (!connected) await connectBand();
 }
 
 // result types on the band's results channel, matched against Da Halo's own screens
@@ -57,6 +81,7 @@ function keep(bpm, at, force = false) {
   const today = todayKey();
   const list = w.day === today && Array.isArray(w.bandHr) ? w.bandHr : [];
   const last = list[list.length - 1];
+  if (last && at <= last[0]) return; // already have it
   if (!force && last && at - last[0] < KEEP_EVERY) return;
   const next = [...list, [at, bpm]].slice(-3000);
   const v = next.map((x) => x[1]);
@@ -103,13 +128,14 @@ export async function disconnectBand(forget = false) {
   if (forget) setState({ band: { ...(getState().band || {}), on: false } });
 }
 
-/** Reconnects to the saved band while the app is open; lets go of it in the background. */
+/**
+ * Reconnects to the saved band at launch and keeps listening in the background, so results measured
+ * in Da Halo while VegVital is behind it are not missed; they are collected on return.
+ */
 export function startBand() {
   if (!bandSupported) return;
   if (getState().band?.on) connectBand();
   App.addListener('appStateChange', ({ isActive }) => {
-    if (!getState().band?.on) return;
-    if (isActive) connectBand();
-    else disconnectBand();
+    if (isActive && getState().band?.on) refreshBand();
   });
 }

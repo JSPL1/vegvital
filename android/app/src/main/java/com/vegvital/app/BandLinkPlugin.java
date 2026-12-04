@@ -60,6 +60,29 @@ public class BandLinkPlugin extends Plugin {
     private static final UUID RESULT_SERVICE = uuid16(0xFDDA);
     private static final UUID RESULT_CHAR = uuid16(0xFDD3);
     private final java.util.ArrayDeque<BluetoothGattDescriptor> cccdQueue = new java.util.ArrayDeque<>();
+    // readings kept until the app collects them: events sent while the app is in the background
+    // (e.g. while measuring in Da Halo) may never reach the web view
+    private final java.util.ArrayList<JSObject> outbox = new java.util.ArrayList<>();
+    private long lastHrKept = 0;
+
+    private void keep(String kind, JSObject o) {
+        synchronized (outbox) {
+            o.put("kind", kind);
+            outbox.add(o);
+            if (outbox.size() > 600) outbox.remove(0);
+        }
+    }
+
+    /** Readings received since the last call (heart rate at most every 30 s, every measurement result). */
+    @PluginMethod
+    public void drain(PluginCall call) {
+        com.getcapacitor.JSArray a = new com.getcapacitor.JSArray();
+        synchronized (outbox) { for (JSObject o : outbox) a.put(o); outbox.clear(); }
+        JSObject r = new JSObject();
+        r.put("items", a);
+        r.put("connected", gatt != null);
+        call.resolve(r);
+    }
     private static final long SCAN_MS = 12000;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -231,8 +254,16 @@ public class BandLinkPlugin extends Plugin {
             int bpm = (v[0] & 0x01) != 0 && v.length >= 3 ? ((v[1] & 0xff) | ((v[2] & 0xff) << 8)) : (v[1] & 0xff);
             if (bpm <= 0) return;   // 0 = band not measuring right now
             JSObject o = new JSObject();
+            long now = System.currentTimeMillis();
             o.put("bpm", bpm);
-            o.put("at", System.currentTimeMillis());
+            o.put("at", now);
+            if (now - lastHrKept >= 30000) {
+                lastHrKept = now;
+                JSObject k = new JSObject();
+                k.put("bpm", bpm);
+                k.put("at", now);
+                keep("heartRate", k);
+            }
             notifyListeners("heartRate", o);
         }
     };
@@ -271,6 +302,11 @@ public class BandLinkPlugin extends Plugin {
         o.put("value", value);
         o.put("raw", raw.toString());
         o.put("at", System.currentTimeMillis());
+        JSObject k = new JSObject();
+        k.put("type", type);
+        k.put("value", value);
+        k.put("at", o.getLong("at"));
+        keep("reading", k);
         notifyListeners("reading", o);
     }
 
