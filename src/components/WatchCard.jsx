@@ -12,6 +12,24 @@ const ago = (iso) => {
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
 };
 
+const hhmm = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+
+/** Today's last SpO₂ / stress / HRV results received from the band. */
+function BandResults() {
+  const w = useStore((s) => s.watch) || {};
+  const rows = [
+    w.band_spo2?.length && ['🩸 SpO₂', `${w.spo2}%`, w.spo2At],
+    w.band_stress?.length && ['🧘 Stress', `${w.stress}`, w.stressAt],
+    w.band_hrv?.length && ['💓 HRV', `${w.hrv} ms`, w.hrvAt],
+  ].filter(Boolean);
+  if (!rows.length) return null;
+  return (
+    <div className="band-results">
+      {rows.map(([k, v, t]) => <span key={k} className="small"><span className="muted">{k}</span> <b>{v}</b> <span className="tiny muted">{hhmm(t)}</span></span>)}
+    </div>
+  );
+}
+
 /** Live heart rate straight from the band over Bluetooth, for bands whose app keeps data to itself. */
 function BandRow() {
   const b = useBand();
@@ -25,6 +43,8 @@ function BandRow() {
       <div className="band-row on">
         <span className="small">📶 <b>{b.name || saved?.name || 'Band'}</b>{b.battery != null ? ` · 🔋 ${b.battery}%` : ''}</span>
         <span className="tiny muted">{fresh ? `Live: ${b.bpm} bpm from the band` : 'Connected. Start a heart-rate check on the band (or wear it snugly) and readings appear here.'}</span>
+        <BandResults />
+        <span className="tiny muted">SpO₂, stress and HRV: tap “Click to measure” in Da Halo (or let the band measure on its own) and the result appears here too.</span>
         <button type="button" className="tiny link" onClick={() => disconnectBand(true)}>Stop reading the band</button>
       </div>
     );

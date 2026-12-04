@@ -24,15 +24,40 @@ async function listen() {
   await BandLink.addListener('state', (s) => setLive({ state: s.state, ...(s.name ? { name: s.name } : {}) }));
   await BandLink.addListener('battery', (b) => setLive({ battery: b.battery }));
   await BandLink.addListener('heartRate', (h) => { setLive({ bpm: h.bpm, at: h.at }); keep(h.bpm, h.at); });
+  await BandLink.addListener('reading', (r) => result(r.type, r.value, r.at));
+}
+
+// result types on the band's results channel, matched against Da Halo's own screens
+const TYPES = { 0x09: 'hr', 0x0a: 'hrv', 0x0b: 'spo2', 0x0e: 'stress' };
+const VALID = { hr: [30, 230], hrv: [1, 300], spo2: [70, 100], stress: [1, 100] };
+
+/** A finished measurement from the band (started in Da Halo or by the band itself). */
+function result(type, value, at) {
+  const key = TYPES[type];
+  if (!key) return;
+  const [lo, hi] = VALID[key];
+  if (!(value >= lo && value <= hi)) return; // not a usable reading: never store it
+  setLive({ [key]: value, [`${key}At`]: at });
+  if (key === 'hr') { keep(value, at, true); return; }
+  const w = getState().watch || {};
+  const today = todayKey();
+  const base = w.day === today ? w : { device: w.device };
+  const listKey = `band_${key}`;
+  const list = (w.day === today && Array.isArray(w[listKey]) ? w[listKey] : []).concat([[at, value]]).slice(-200);
+  const band = getState().band || {};
+  setState({ watch: {
+    ...base, day: today, [key]: value, [`${key}At`]: new Date(at).toISOString(), [listKey]: list,
+    device: band.name || w.device, lastSync: new Date().toISOString(),
+  } });
 }
 
 /** Adds a reading to today's watch data (heart rate, low / avg / high, hourly trend). */
-function keep(bpm, at) {
+function keep(bpm, at, force = false) {
   const w = getState().watch || {};
   const today = todayKey();
   const list = w.day === today && Array.isArray(w.bandHr) ? w.bandHr : [];
   const last = list[list.length - 1];
-  if (last && at - last[0] < KEEP_EVERY) return;
+  if (!force && last && at - last[0] < KEEP_EVERY) return;
   const next = [...list, [at, bpm]].slice(-3000);
   const v = next.map((x) => x[1]);
   const buckets = Array(24).fill(null);

@@ -666,3 +666,4 @@ select.input option { background: var(--bg2); color: var(--text); }
 /* what's new */
 .whats-new-list { margin: 4px 0 8px; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; text-align: left; }
 .update-prompt .whats-new-list { max-height: 40vh; overflow: auto; }
+.band-results { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 6px 0 2px; }

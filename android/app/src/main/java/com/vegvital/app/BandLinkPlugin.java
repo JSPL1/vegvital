@@ -55,6 +55,11 @@ public class BandLinkPlugin extends Plugin {
     private static final UUID BATTERY_SERVICE = uuid16(0x180F);
     private static final UUID BATTERY_LEVEL = uuid16(0x2A19);
     private static final UUID CCCD = uuid16(0x2902);
+    // results channel the band broadcasts to every listening app (Da Halo / Moyoung bands):
+    // FD DA 10 <len> 01 <type> <value, little-endian>; 02 = measurement finished
+    private static final UUID RESULT_SERVICE = uuid16(0xFDDA);
+    private static final UUID RESULT_CHAR = uuid16(0xFDD3);
+    private final java.util.ArrayDeque<BluetoothGattDescriptor> cccdQueue = new java.util.ArrayDeque<>();
     private static final long SCAN_MS = 12000;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -192,12 +197,12 @@ public class BandLinkPlugin extends Plugin {
                 main.post(() -> { if (g == gatt) { closeGatt(); tryNext(); } });
                 return;
             }
-            g.setCharacteristicNotification(m, true);
-            BluetoothGattDescriptor d = m.getDescriptor(CCCD);
-            if (d != null) {
-                d.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
-                if (!g.writeDescriptor(d)) readBattery(g);
-            } else readBattery(g);
+            cccdQueue.clear();
+            subscribe(g, m);
+            BluetoothGattService rs = g.getService(RESULT_SERVICE);
+            BluetoothGattCharacteristic rc = rs == null ? null : rs.getCharacteristic(RESULT_CHAR);
+            if (rc != null) subscribe(g, rc);
+            nextCccd(g);
             if (pending != null) {
                 JSObject r = info(g.getDevice());
                 PluginCall c = pending;
@@ -208,7 +213,7 @@ public class BandLinkPlugin extends Plugin {
             state("connected", g.getDevice());
         }
 
-        @Override public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) { readBattery(g); }
+        @Override public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) { nextCccd(g); }
 
         @Override public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
             if (BATTERY_LEVEL.equals(c.getUuid()) && status == BluetoothGatt.GATT_SUCCESS && c.getValue() != null && c.getValue().length > 0) {
@@ -219,6 +224,7 @@ public class BandLinkPlugin extends Plugin {
         }
 
         @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) {
+            if (RESULT_CHAR.equals(c.getUuid())) { result(c.getValue()); return; }
             if (!HR_MEASUREMENT.equals(c.getUuid())) return;
             byte[] v = c.getValue();
             if (v == null || v.length < 2) return;
@@ -230,6 +236,43 @@ public class BandLinkPlugin extends Plugin {
             notifyListeners("heartRate", o);
         }
     };
+
+    @SuppressLint("MissingPermission")
+    private void subscribe(BluetoothGatt g, BluetoothGattCharacteristic c) {
+        g.setCharacteristicNotification(c, true);
+        BluetoothGattDescriptor d = c.getDescriptor(CCCD);
+        if (d != null) cccdQueue.add(d);
+    }
+
+    /** Descriptor writes must go one at a time; the battery is read after the last one. */
+    @SuppressLint("MissingPermission")
+    private void nextCccd(BluetoothGatt g) {
+        while (!cccdQueue.isEmpty()) {
+            BluetoothGattDescriptor d = cccdQueue.poll();
+            d.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+            if (g.writeDescriptor(d)) return;
+        }
+        readBattery(g);
+    }
+
+    /** A measurement result from the band: FD DA 10 len 01 type value(LE). */
+    private void result(byte[] v) {
+        if (v == null || v.length < 7) return;
+        if ((v[0] & 0xff) != 0xFD || (v[1] & 0xff) != 0xDA || (v[2] & 0xff) != 0x10) return;
+        int len = Math.min(v[3] & 0xff, v.length);
+        if ((v[4] & 0xff) != 0x01 || len < 7) return;
+        int type = v[5] & 0xff;
+        long value = 0;
+        for (int i = len - 1; i >= 6; i--) value = (value << 8) | (v[i] & 0xff);
+        StringBuilder raw = new StringBuilder();
+        for (int i = 0; i < v.length; i++) raw.append(String.format("%02X", v[i] & 0xff));
+        JSObject o = new JSObject();
+        o.put("type", type);
+        o.put("value", value);
+        o.put("raw", raw.toString());
+        o.put("at", System.currentTimeMillis());
+        notifyListeners("reading", o);
+    }
 
     @SuppressLint("MissingPermission")
     private void readBattery(BluetoothGatt g) {
