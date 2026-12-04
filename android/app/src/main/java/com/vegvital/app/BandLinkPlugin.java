@@ -301,11 +301,12 @@ public class BandLinkPlugin extends Plugin {
         o.put("type", type);
         o.put("value", value);
         o.put("raw", raw.toString());
-        o.put("at", System.currentTimeMillis());
+        long at = System.currentTimeMillis();
+        o.put("at", at);
         JSObject k = new JSObject();
         k.put("type", type);
         k.put("value", value);
-        k.put("at", o.getLong("at"));
+        k.put("at", at);
         keep("reading", k);
         notifyListeners("reading", o);
     }
