@@ -20,7 +20,7 @@ const BRANDS = [
       'Keep Da Halo open for a minute so the band syncs to the phone first',
     ],
     data: 'Whatever Da Halo shares (steps, sleep, heart rate)',
-    note: 'If Da Halo has no Health Connect or Google Fit option, it keeps the band’s data to itself and no other app (VegVital included) can read it. Ask Da Halo / Ailkin support to add "Health Connect sync". Until then VegVital uses your phone’s steps and its own sleep estimate.' },
+    note: 'Da Halo (by Moyoung) does not share with Health Connect or Google Fit today, so the band’s heart rate, sleep and SpO₂ stay inside Da Halo and no other app (VegVital included) can read them. What works: 1) ask Da Halo support (Da Halo → Me → Feedback) to add Health Connect sync; 2) the same maker’s Da Fit app does share with Health Connect: if your band pairs with Da Fit, use Da Fit instead. Until then VegVital uses your phone’s steps and its own sleep estimate.' },
   { id: 'noise', name: 'Noise', app: 'NoiseFit', level: 'via Google Fit', color: '#ffd166',
     steps: [GFIT[0], 'Open NoiseFit → Profile', 'Tap "Connected apps" / "Third-party apps" → Google Fit → Connect & allow', GFIT[1]],
     data: 'Steps, sleep, heart rate, workouts (SpO₂ usually not shared)' },

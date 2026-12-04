@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useStore } from '../lib/store.js';
-import { connectHealth, syncHealth, openHealthConnect } from '../lib/auto.js';
+import { connectHealth, syncHealth, openHealthConnect, appName } from '../lib/auto.js';
 import { Card, Sparkline, CountUp, Button } from './ui.jsx';
 import WatchGuide from './WatchGuide.jsx';
 
@@ -55,7 +55,7 @@ export default function WatchCard({ compact = false }) {
     <>
     <Card className={`watch console ${compact ? 'compact' : ''}`} glow="#FF4D6D">
       <div className="row-between">
-        <span className="b">⌚ {w.device || 'Smartwatch'}</span>
+        <span className="b">⌚ {(hasWatch && appName(w.device)) || 'Smartwatch'}</span>
         <motion.button className="sync" whileTap={{ scale: 0.9 }} onClick={sync} disabled={busy} aria-label="Sync now">
           <motion.span animate={busy ? { rotate: 360 } : { rotate: 0 }} transition={busy ? { repeat: Infinity, duration: 0.8, ease: 'linear' } : {}}>⟳</motion.span>
           <span className="tiny muted">{busy ? 'syncing' : ago(w.lastSync)}</span>

@@ -150,7 +150,7 @@ export async function syncHealth() {
         km: x.totalDistance ? +(x.totalDistance / 1000).toFixed(2) : 0, time: x.startDate, source: x.sourceName || 'Watch',
       }));
     updateDay((d) => ({ ...d, watchWorkouts: list }));
-    if (list[0]) device = device || list[0].source;
+    if (list[0]) device = device || appName(list[0].source);
   } catch { /* ignore */ }
 
   // ---- water logged on the watch ----
@@ -168,7 +168,7 @@ export async function syncHealth() {
   const prev = getState().watch || {};
   const base = prev.day === todayKey() ? prev : { device: prev.device };
   const src = Object.entries(sources).filter(([n]) => n !== 'VegVital').map(([name, kinds]) => ({ name, kinds: [...kinds] }));
-  setState({ watch: { ...base, ...vitals, device, sources: src, day: todayKey(), lastSync: new Date().toISOString() } });
+  setState({ watch: { ...base, ...vitals, device: appName(device), sources: src, day: todayKey(), lastSync: new Date().toISOString() } });
   await writeBack();
 }
 
@@ -234,7 +234,7 @@ const APPS = {
   'com.sec.android.app.shealth': 'Samsung Health', 'com.google.android.apps.fitness': 'Google Fit', 'com.fitbit.FitbitMobile': 'Fitbit',
   'com.huami.watch.hmwatchmanager': 'Zepp', 'com.mi.health': 'Mi Fitness', 'com.xiaomi.wearable': 'Mi Fitness', 'com.garmin.android.apps.connectmobile': 'Garmin Connect',
   'com.google.android.apps.healthdata': 'Health Connect', 'com.vegvital.app': 'VegVital', 'nl.appyhapps.healthsync': 'Health Sync',
-  'com.noisefit': 'NoiseFit', 'com.boat.crest': 'boAt Crest', 'com.crrepa.band.dafit': 'Da Fit', 'com.oplus.health': 'OHealth', 'com.heytap.health': 'HeyTap Health',
+  'com.noisefit': 'NoiseFit', 'com.boat.crest': 'boAt Crest', 'com.crrepa.band.dafit': 'Da Fit', 'com.moyoung.dahalo': 'Da Halo', 'com.oplus.health': 'OHealth', 'com.heytap.health': 'HeyTap Health',
 };
 export function appName(pkg) {
   if (!pkg) return null;
