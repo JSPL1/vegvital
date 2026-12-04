@@ -23,8 +23,8 @@ async function listen() {
   listening = true;
   await BandLink.addListener('state', (s) => setLive({ state: s.state, ...(s.name ? { name: s.name } : {}) }));
   await BandLink.addListener('battery', (b) => setLive({ battery: b.battery }));
-  await BandLink.addListener('heartRate', (h) => { setLive({ bpm: h.bpm, at: h.at }); keep(h.bpm, h.at); });
-  await BandLink.addListener('reading', (r) => { if (fresh(`r${r.type}:${r.at}`)) result(r.type, r.value, r.at); });
+  await BandLink.addListener('heartRate', (h) => { setLive({ bpm: h.bpm, at: h.at, dataAt: h.at }); keep(h.bpm, h.at); });
+  await BandLink.addListener('reading', (r) => { setLive({ dataAt: r.at }); if (fresh(`r${r.type}:${r.at}`)) result(r.type, r.value, r.at); });
 }
 
 // a reading can arrive twice: live, and again from the plugin's outbox
@@ -35,7 +35,9 @@ const fresh = (k) => { if (seen.has(k)) return false; seen.add(k); if (seen.size
 export async function collectBand() {
   if (!bandSupported) return { connected: false };
   try {
-    const { items = [], connected } = await BandLink.drain();
+    const { items = [], connected, lastCheck, lastData } = await BandLink.drain();
+    if (lastCheck) setLive({ checkedAt: Math.max(live.checkedAt || 0, lastCheck) });
+    if (lastData) setLive({ dataAt: Math.max(live.dataAt || 0, lastData) });
     for (const o of items) {
       if (o.kind === 'reading' && fresh(`r${o.type}:${o.at}`)) result(o.type, o.value, o.at);
       if (o.kind === 'heartRate') keep(o.bpm, o.at);
@@ -49,6 +51,21 @@ export async function refreshBand() {
   if (!bandSupported || !getState().band?.on) return;
   const { connected } = await collectBand();
   if (!connected) await connectBand();
+  else { try { await BandLink.setAuto({ minutes: bandEvery(), now: true }); } catch { /* ignore */ } }
+  const at = Date.now();
+  setLive({ checkedAt: at });
+  setState({ band: { ...(getState().band || {}), checkedAt: at } });
+}
+
+/** Minutes between timed band checks (0 = off). */
+export const bandEvery = () => getState().band?.every ?? 30;
+
+/** Sets the timed check: 0 (off), 30, 60, 120 or any number of minutes. */
+export async function setBandEvery(minutes) {
+  const m = Math.max(0, Math.min(24 * 60, Math.round(Number(minutes) || 0)));
+  setState({ band: { ...(getState().band || {}), every: m } });
+  if (!bandSupported) return;
+  try { await BandLink.setAuto({ minutes: getState().band?.on ? m : 0, address: getState().band?.address }); } catch { /* ignore */ }
 }
 
 // result types on the band's results channel, matched against Da Halo's own screens
@@ -111,8 +128,9 @@ export async function connectBand() {
   setLive({ state: 'connecting', error: '' });
   try {
     const r = await BandLink.connect({ address: getState().band?.address });
-    setState({ band: { address: r.address, name: r.name || 'Band', on: true } });
+    setState({ band: { ...(getState().band || {}), address: r.address, name: r.name || 'Band', on: true } });
     setLive({ state: 'connected', name: r.name || 'Band' });
+    try { await BandLink.setAuto({ minutes: bandEvery(), address: r.address }); } catch { /* ignore */ }
     return { ok: true, name: r.name };
   } catch (e) {
     const reason = MESSAGES[e?.code] || e?.message || 'Could not connect';
@@ -123,6 +141,7 @@ export async function connectBand() {
 
 export async function disconnectBand(forget = false) {
   if (!bandSupported) return;
+  if (forget) { try { await BandLink.setAuto({ minutes: 0 }); } catch { /* ignore */ } }
   try { await BandLink.disconnect(); } catch { /* ignore */ }
   setLive({ state: 'off', bpm: null });
   if (forget) setState({ band: { ...(getState().band || {}), on: false } });

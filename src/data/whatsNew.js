@@ -4,6 +4,7 @@ export const WHATS_NEW = [
   {
     title: 'Your band’s SpO₂, stress and HRV in VegVital',
     items: [
+      '⟳ Watch card: “Get data from band”, an automatic check every 30 min, 1 hour, 2 hours or your own time, and when the last reading came in. Results measured in Da Halo while VegVital is in the background are no longer missed.',
       '🩸 Da Halo bands: every SpO₂, stress, HRV and heart-rate result the band measures (from Da Halo’s “Click to measure” or on its own) now also lands in VegVital while it is open.',
       '📶 Da Halo and other bands: Today → watch card → “Read heart rate from my band (Bluetooth)”. Live heart rate, low / average / high and the day’s trend, while VegVital is open. Your band stays paired with its own app.',
       '⌚ The watch card shows readable app names, and the watch guide explains which bands can share with Health Connect.',

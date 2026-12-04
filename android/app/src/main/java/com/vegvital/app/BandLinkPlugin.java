@@ -81,6 +81,48 @@ public class BandLinkPlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("items", a);
         r.put("connected", gatt != null);
+        r.put("lastCheck", lastCheck);
+        r.put("lastData", lastData);
+        call.resolve(r);
+    }
+
+    // timed check: every N minutes reconnect if the link dropped and re-read the battery, so results
+    // keep coming in while VegVital is in the background (as long as Android keeps the app alive)
+    private long autoMs = 0, lastCheck = 0, lastData = 0;
+    private String autoAddress;
+    private final Runnable tick = new Runnable() {
+        @SuppressLint("MissingPermission")
+        @Override public void run() {
+            if (autoMs <= 0) return;
+            check();
+            main.postDelayed(this, autoMs);
+        }
+    };
+
+    @SuppressLint("MissingPermission")
+    private void check() {
+        lastCheck = System.currentTimeMillis();
+        BluetoothAdapter a = adapter();
+        if (a == null || !a.isEnabled() || getPermissionState(alias()) != PermissionState.GRANTED) return;
+        if (gatt != null) { readBattery(gatt); return; }
+        if (pending != null || scanCb != null) return;
+        if (autoAddress == null || !BluetoothAdapter.checkBluetoothAddress(autoAddress)) return;
+        candidates.clear();
+        candidates.add(a.getRemoteDevice(autoAddress));
+        tryNext();
+    }
+
+    /** Timed check every `minutes` (0 = off). `now: true` also checks straight away. */
+    @PluginMethod
+    public void setAuto(PluginCall call) {
+        autoMs = Math.max(0, call.getInt("minutes", 0)) * 60000L;
+        String ad = call.getString("address");
+        if (ad != null) autoAddress = ad;
+        main.removeCallbacks(tick);
+        if (autoMs > 0) main.postDelayed(tick, autoMs);
+        if (Boolean.TRUE.equals(call.getBoolean("now", false))) check();
+        JSObject r = new JSObject();
+        r.put("lastCheck", lastCheck);
         call.resolve(r);
     }
     private static final long SCAN_MS = 12000;
@@ -255,6 +297,7 @@ public class BandLinkPlugin extends Plugin {
             if (bpm <= 0) return;   // 0 = band not measuring right now
             JSObject o = new JSObject();
             long now = System.currentTimeMillis();
+            lastData = now;
             o.put("bpm", bpm);
             o.put("at", now);
             if (now - lastHrKept >= 30000) {
@@ -302,6 +345,7 @@ public class BandLinkPlugin extends Plugin {
         o.put("value", value);
         o.put("raw", raw.toString());
         long at = System.currentTimeMillis();
+        lastData = at;
         o.put("at", at);
         JSObject k = new JSObject();
         k.put("type", type);
@@ -366,6 +410,8 @@ public class BandLinkPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        autoMs = 0;
+        main.removeCallbacks(tick);
         stopScan();
         closeGatt();
     }

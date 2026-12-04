@@ -4,7 +4,7 @@ import { useStore } from '../lib/store.js';
 import { connectHealth, syncHealth, openHealthConnect, appName } from '../lib/auto.js';
 import { Card, Sparkline, CountUp, Button } from './ui.jsx';
 import WatchGuide from './WatchGuide.jsx';
-import { bandSupported, useBand, connectBand, disconnectBand, refreshBand } from '../lib/band.js';
+import { bandSupported, useBand, connectBand, disconnectBand, refreshBand, setBandEvery } from '../lib/band.js';
 
 const ago = (iso) => {
   if (!iso) return 'never';
@@ -30,6 +30,54 @@ function BandResults() {
   );
 }
 
+const EVERY = [[0, 'Off'], [30, 'Every 30 min'], [60, 'Every 1 hour'], [120, 'Every 2 hours']];
+
+const when = (t) => {
+  if (!t) return 'not yet';
+  const d = new Date(t);
+  const today = d.toDateString() === new Date().toDateString();
+  return today ? hhmm(d.toISOString()) : d.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+};
+
+/** Get data now, timed check (30 min / 1 h / 2 h / custom), last reading and last check. */
+function BandTimer() {
+  const b = useBand();
+  const w = useStore((s) => s.watch) || {};
+  const saved = useStore((s) => s.band) || {};
+  const [busy, setBusy] = useState(false);
+  const every = saved.every ?? 30;
+  const preset = EVERY.some(([m]) => m === every);
+  const [custom, setCustom] = useState(!preset);
+  const [mins, setMins] = useState(preset ? 45 : every);
+  const lastData = Math.max(b.dataAt || 0, ...['hrAt', 'spo2At', 'stressAt', 'hrvAt'].map((k) => (w[k] ? new Date(w[k]).getTime() : 0)));
+  const lastCheck = Math.max(b.checkedAt || 0, saved.checkedAt || 0);
+  const now = async () => { setBusy(true); await refreshBand(); setBusy(false); };
+  const pick = (v) => {
+    if (v === 'custom') { setCustom(true); setBandEvery(mins); return; }
+    setCustom(false);
+    setBandEvery(Number(v));
+  };
+  return (
+    <div className="band-timer">
+      <div className="row-between center-v">
+        <button type="button" className="btn btn-dark band-now" disabled={busy} onClick={now}>{busy ? 'Getting data…' : '⟳ Get data from band'}</button>
+        <select className="band-every" value={custom ? 'custom' : String(every)} onChange={(e) => pick(e.target.value)} aria-label="Check the band automatically">
+          {EVERY.map(([m, l]) => <option key={m} value={String(m)}>{m ? `Auto: ${l.toLowerCase()}` : 'Auto: off'}</option>)}
+          <option value="custom">Auto: custom…</option>
+        </select>
+      </div>
+      {custom && (
+        <div className="row gap center-v band-custom">
+          <span className="tiny muted">Every</span>
+          <input type="number" min="5" max="1440" step="5" value={mins} onChange={(e) => setMins(e.target.value)} onBlur={() => setBandEvery(Math.max(5, Number(mins) || 30))} />
+          <span className="tiny muted">minutes</span>
+        </div>
+      )}
+      <span className="tiny muted">🕒 Last reading {when(lastData || null)} · last checked {when(lastCheck || null)}</span>
+    </div>
+  );
+}
+
 /** Live heart rate straight from the band over Bluetooth, for bands whose app keeps data to itself. */
 function BandRow() {
   const b = useBand();
@@ -38,12 +86,13 @@ function BandRow() {
   if (!bandSupported) return null;
   const go = async () => { setBusy(true); await connectBand(); setBusy(false); };
   if (b.state === 'connected') {
-    // name, battery and the stop link sit in the card header; here only the latest results
+    // name, battery and the stop link sit in the card header; here the results, refresh and timer
     const fresh = b.bpm && Date.now() - b.at < 15000;
     return (
       <div className="band-live">
         {fresh && <span className="tiny muted">Live: {b.bpm} bpm from {b.name || saved?.name || 'the band'}</span>}
         <BandResults />
+        <BandTimer />
       </div>
     );
   }
