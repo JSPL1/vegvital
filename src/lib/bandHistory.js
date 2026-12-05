@@ -53,7 +53,8 @@ export function decodeHistory(hex, now = Date.now()) {
       const at = bandTime(u32(b, o + w));
       if (ok(key, v) && sane(at, now)) points.push([key, at, v]);
     }
-    return { points };
+    // on-demand measurements: these, not the background series, are what the band's own app shows as "current"
+    return { points, measures: points };
   }
 
   if (kind === 0x02 && SERIES[type]) {

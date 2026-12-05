@@ -123,9 +123,13 @@ function history(hexes) {
     if (!hex || !fresh(`x${hex}`)) continue;
     const r = decodeHistory(hex);
     if (!r) continue;
+    // every point (measurements + the timed background series) goes into the day record for History charts
     for (const [key, at, value] of r.points) {
       const k = todayKey(new Date(at));
       ((byDay[k] = byDay[k] || {})[key] = byDay[k][key] || []).push([at, value]);
+    }
+    // only on-demand measurements set the card's "current" value, matching what the band's own app shows
+    for (const [key, at, value] of (r.measures || [])) {
       if (!newest[key] || at > newest[key][0]) newest[key] = [at, value];
     }
     if (r.sleep && !r.sleep.nap) saveSleep(r.sleep);
