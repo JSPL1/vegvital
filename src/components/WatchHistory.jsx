@@ -1,6 +1,6 @@
-// History tab of the watch card: an interactive night timeline (sleep stages, with the band's heart
-// rate / HRV / SpO₂ on the same clock) and Week / Month sleep patterns. Shows only recorded data:
-// gaps stay blank, and a night with duration only gets no stage chart.
+// History tab of the watch card: a compact night report with an interactive stage timeline (the
+// band's heart rate / HRV / SpO₂ on the same clock) and a Week sleep pattern. Shows only recorded
+// data: gaps stay blank, and a night with duration only gets no stage chart.
 import { useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { useStore, todayKey } from '../lib/store.js';
@@ -12,23 +12,24 @@ const STAGES = [
   ['deep', 'Deep'],
 ];
 const LEVEL = { awake: 0, rem: 1, light: 2, deep: 3 };
+// key, label, unit, how far (min) a sample may be from the cursor and still count
 const METRICS = [
   ['stages', 'Stages'],
-  ['hr', 'Heart rate', 'bpm', 10],
+  ['hr', 'Heart', 'bpm', 10],
   ['hrv', 'HRV', 'ms', 45],
   ['spo2', 'SpO₂', '%', 45],
 ];
+const EASE = [0.22, 1, 0.36, 1];
 
 const t2 = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const dur = (min) => {
   const m = Math.round(min);
-  return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} m` : `${m} m`;
+  return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`;
 };
 const dayLabel = (key) => {
-  const [y, m, d] = key.split('-').map(Number);
-  const dt = new Date(y, m - 1, d);
   if (key === todayKey()) return 'Last night';
-  return dt.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
 };
 const keysBack = (n) => Array.from({ length: n }, (_, i) => {
   const d = new Date();
@@ -45,143 +46,6 @@ function nightSamples(days, key, metric, from, to) {
   return list.filter(([t]) => t >= from && t <= to).sort((a, b) => a[0] - b[0]);
 }
 
-// ---------------------------------------------------------------- night timeline
-const W = 340;
-const H = 150;
-const PAD_X = 8;
-const PAD_L = 44; // left gutter for the stage labels
-const TOP = 14;
-const ROW = 30;
-const BASE = TOP + ROW * 3 + 14; // bottom of the stage area
-
-function NightChart({ dayKey, sleep, metric, cursorT, setCursorT, focus, setFocus }) {
-  const days = useStore((s) => s.days);
-  const reduced = useReducedMotion();
-  const svgRef = useRef(null);
-  const segs = sleep.segs;
-  const from = segs[0][0];
-  const to = segs[segs.length - 1][1];
-  const span = Math.max(1, to - from);
-  const x = (t) => PAD_L + ((t - from) / span) * (W - PAD_L - PAD_X);
-  const y = (stage) => TOP + LEVEL[stage] * ROW;
-  const m = METRICS.find((q) => q[0] === metric);
-  const samples = useMemo(() => nightSamples(days, dayKey, metric, from, to), [days, dayKey, metric, from, to]);
-
-  // stepped line, broken where nothing was recorded
-  const paths = [];
-  let d = '';
-  segs.forEach((s, i) => {
-    const prev = segs[i - 1];
-    if (!prev || s[0] - prev[1] > 60e3) {
-      if (d) paths.push(d);
-      d = `M${x(s[0]).toFixed(1)},${y(s[2])}`;
-    } else {
-      d += ` V${y(s[2])}`;
-    }
-    d += ` H${x(s[1]).toFixed(1)}`;
-  });
-  if (d) paths.push(d);
-
-  const active = cursorT != null ? segs.find((s) => cursorT >= s[0] && cursorT < s[1]) : null;
-  const near = cursorT != null && m?.[3] ? samples.reduce((best, p) => (Math.abs(p[0] - cursorT) < Math.abs((best?.[0] ?? Infinity) - cursorT) ? p : best), null) : null;
-  const sample = near && Math.abs(near[0] - cursorT) <= m[3] * 60e3 ? near : null;
-
-  // metric line on the same clock, scaled to its own range
-  let metricPath = '';
-  if (samples.length) {
-    const vs = samples.map((p) => p[1]);
-    const lo = Math.min(...vs);
-    const hi = Math.max(...vs);
-    const yv = (v) => BASE - 6 - ((v - lo) / Math.max(1, hi - lo)) * (BASE - TOP - 12);
-    samples.forEach((p, i) => {
-      const gap = i && p[0] - samples[i - 1][0] > m[3] * 2 * 60e3;
-      metricPath += `${!i || gap ? 'M' : 'L'}${x(p[0]).toFixed(1)},${yv(p[1]).toFixed(1)} `;
-    });
-  }
-
-  const pick = (e) => {
-    const r = svgRef.current.getBoundingClientRect();
-    const px = ((e.clientX - r.left) / r.width) * W;
-    const t = from + ((px - PAD_L) / (W - PAD_L - PAD_X)) * span;
-    setCursorT(Math.min(to - 1, Math.max(from, t)));
-  };
-  const step = (dir) => {
-    const i = active ? segs.indexOf(active) : dir > 0 ? -1 : segs.length;
-    const n = segs[Math.min(segs.length - 1, Math.max(0, i + dir))];
-    setCursorT(n[0] + (n[1] - n[0]) / 2);
-  };
-
-  // floating label, kept inside the card
-  const cx = cursorT != null ? x(cursorT) : 0;
-  const tipLeft = `${Math.min(78, Math.max(22, (cx / W) * 100))}%`;
-
-  return (
-    <div className="night">
-      <div className="night-chart">
-        <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Sleep stages through the night">
-          <defs>
-            <clipPath id={`reveal-${dayKey}`}>
-              <motion.rect key={dayKey} x="0" y="0" height={H} initial={{ width: reduced ? W : 0 }} animate={{ width: W }} transition={{ duration: reduced ? 0 : 0.32, ease: 'easeOut' }} />
-            </clipPath>
-          </defs>
-          {STAGES.map(([k, l]) => (
-            <g key={k}>
-              <line x1={PAD_L} x2={W - PAD_X} y1={y(k)} y2={y(k)} className="night-grid" />
-              <text x={0} y={y(k) + 3} className="night-lbl">{l}</text>
-            </g>
-          ))}
-          {(() => { // midnight marker
-            const mid = new Date(from);
-            mid.setHours(24, 0, 0, 0);
-            return +mid > from && +mid < to ? <line x1={x(+mid)} x2={x(+mid)} y1={TOP - 8} y2={BASE} className="night-mid" /> : null;
-          })()}
-          <g clipPath={`url(#reveal-${dayKey})`} className={metric === 'stages' ? '' : 'dim'}>
-            {segs.map((s, i) => (
-              <rect
-                key={i}
-                x={x(s[0])}
-                y={y(s[2])}
-                width={Math.max(0.6, x(s[1]) - x(s[0]))}
-                height={BASE - y(s[2])}
-                className={`seg st-${s[2]} ${focus && focus !== s[2] ? 'off' : ''} ${active === s ? 'on' : ''}`}
-              />
-            ))}
-            {paths.map((p, i) => <path key={i} d={p} className="night-line" />)}
-          </g>
-          {metricPath && <path d={metricPath} className={`night-metric m-${metric}`} clipPath={`url(#reveal-${dayKey})`} />}
-          {cursorT != null && <line x1={cx} x2={cx} y1={TOP - 10} y2={BASE} className="night-cursor" />}
-          <text x={PAD_L} y={H - 4} className="night-time">{t2(from)}</text>
-          <text x={W - PAD_X} y={H - 4} textAnchor="end" className="night-time">{t2(to)}</text>
-          <rect
-            x="0" y="0" width={W} height={BASE + 4} fill="transparent" className="night-touch"
-            onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); pick(e); }}
-            onPointerMove={(e) => { if (e.buttons || e.pointerType === 'touch') pick(e); }}
-          />
-        </svg>
-        {cursorT != null && active && (
-          <div className="night-tip" style={{ left: tipLeft }}>
-            <b className={`st-txt-${active[2]}`}>{STAGES.find((q) => q[0] === active[2])[1]}</b>{' '}
-            {t2(active[0])}–{t2(active[1])} · {dur((active[1] - active[0]) / 60e3)}
-            {m?.[3] && <div className="tiny">{sample ? `${m[1]} ${sample[1]} ${m[2]} at ${t2(sample[0])}` : 'No reading here'}</div>}
-          </div>
-        )}
-      </div>
-      <div className="night-legend" role="group" aria-label="Highlight a stage">
-        {STAGES.map(([k, l]) => (
-          <button key={k} type="button" className={`lg st-${k} ${focus === k ? 'sel' : ''}`} aria-pressed={focus === k} onClick={() => setFocus(focus === k ? null : k)}>
-            <i /> {l} <span className="muted">{dur(sleep.stageMins[k] || 0)}</span>
-          </button>
-        ))}
-      </div>
-      <div className="night-steps">
-        <button type="button" className="tiny link" onClick={() => step(-1)}>‹ Earlier</button>
-        <span className="tiny muted">Drag across the night, or step through it</span>
-        <button type="button" className="tiny link" onClick={() => step(1)}>Later ›</button>
-      </div>
-    </div>
-  );
-}
-
 /** Stage minutes from the segments (or the source's own totals). */
 function withStageMins(sleep) {
   if (!sleep) return null;
@@ -192,22 +56,200 @@ function withStageMins(sleep) {
   return { ...sleep, segs, stageMins };
 }
 
-function DayView({ dayKey, setDayKey, metric, setMetric, cursorT, setCursorT, focus, setFocus }) {
+// ---------------------------------------------------------------- night timeline
+const W = 340;
+const PAD_L = 4;
+const PAD_R = 4;
+const TOP = 8;
+const ROW = 22; // distance between stage lanes
+const BAR = 12; // height of a stage block
+const BASE = TOP + ROW * 3 + BAR;
+const H = BASE + 16;
+
+function NightChart({ dayKey, sleep, metric, cursorT, setCursorT, focus }) {
+  const days = useStore((s) => s.days);
+  const reduced = useReducedMotion();
+  const svgRef = useRef(null);
+  const segs = sleep.segs;
+  const from = segs[0][0];
+  const to = segs[segs.length - 1][1];
+  const span = Math.max(1, to - from);
+  const x = (t) => PAD_L + ((t - from) / span) * (W - PAD_L - PAD_R);
+  const y = (stage) => TOP + LEVEL[stage] * ROW;
+  const m = METRICS.find((q) => q[0] === metric);
+  const samples = useMemo(() => nightSamples(days, dayKey, metric, from, to), [days, dayKey, metric, from, to]);
+
+  // connectors between neighbouring blocks (not across gaps)
+  const links = [];
+  segs.forEach((s, i) => {
+    const p = segs[i - 1];
+    if (p && s[0] - p[1] <= 60e3 && p[2] !== s[2]) {
+      const a = y(p[2]);
+      const b = y(s[2]);
+      links.push({ x: x(s[0]), y1: Math.min(a, b) + BAR / 2, y2: Math.max(a, b) + BAR / 2, k: i });
+    }
+  });
+
+  const active = cursorT != null ? segs.find((s) => cursorT >= s[0] && cursorT < s[1]) : null;
+  const near = cursorT != null && m?.[3] ? samples.reduce((best, p) => (Math.abs(p[0] - cursorT) < Math.abs((best?.[0] ?? Infinity) - cursorT) ? p : best), null) : null;
+  const sample = near && Math.abs(near[0] - cursorT) <= m[3] * 60e3 ? near : null;
+
+  // metric line on the same clock, scaled to its own range; broken across missing readings
+  let metricPath = '';
+  let metricRange = null;
+  if (samples.length) {
+    const vs = samples.map((p) => p[1]);
+    const lo = Math.min(...vs);
+    const hi = Math.max(...vs);
+    metricRange = [lo, hi];
+    const yv = (v) => BASE - 2 - ((v - lo) / Math.max(1, hi - lo)) * (BASE - TOP - 4);
+    samples.forEach((p, i) => {
+      const gap = i && p[0] - samples[i - 1][0] > m[3] * 2 * 60e3;
+      metricPath += `${!i || gap ? 'M' : 'L'}${x(p[0]).toFixed(1)},${yv(p[1]).toFixed(1)} `;
+    });
+  }
+
+  const pick = (e) => {
+    const r = svgRef.current.getBoundingClientRect();
+    const px = ((e.clientX - r.left) / r.width) * W;
+    const t = from + ((px - PAD_L) / (W - PAD_L - PAD_R)) * span;
+    setCursorT(Math.min(to - 1, Math.max(from, t)));
+  };
+
+  const cx = cursorT != null ? x(cursorT) : 0;
+  const tipLeft = `${Math.min(80, Math.max(20, (cx / W) * 100))}%`;
+  const mid = new Date(from);
+  mid.setHours(24, 0, 0, 0);
+  const showMid = +mid > from && +mid < to;
+  const dimStages = metric !== 'stages';
+  const reveal = reduced ? 0 : 0.32;
+
+  return (
+    <div className="night-chart">
+      <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Sleep stages through the night">
+        <defs>
+          {STAGES.map(([k]) => (
+            <linearGradient key={k} id={`g-${k}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" className={`gs-${k} a`} />
+              <stop offset="1" className={`gs-${k} b`} />
+            </linearGradient>
+          ))}
+          <clipPath id={`reveal-${dayKey}`}>
+            <motion.rect key={dayKey} x="0" y="0" height={H} initial={{ width: reveal ? 0 : W }} animate={{ width: W }} transition={{ duration: reveal, ease: EASE }} />
+          </clipPath>
+        </defs>
+        {STAGES.map(([k]) => <line key={k} x1={PAD_L} x2={W - PAD_R} y1={y(k) + BAR / 2} y2={y(k) + BAR / 2} className="night-lane" />)}
+        {showMid && <line x1={x(+mid)} x2={x(+mid)} y1={TOP - 4} y2={BASE + 2} className="night-mid" />}
+        <g clipPath={`url(#reveal-${dayKey})`} className={`night-stages ${dimStages ? 'dim' : ''}`}>
+          {links.map((l) => <line key={l.k} x1={l.x} x2={l.x} y1={l.y1} y2={l.y2} className="night-link" />)}
+          {segs.map((s, i) => (
+            <rect
+              key={i}
+              x={x(s[0])}
+              y={y(s[2])}
+              width={Math.max(1.2, x(s[1]) - x(s[0]))}
+              height={BAR}
+              rx={Math.min(4, (x(s[1]) - x(s[0])) / 2)}
+              fill={`url(#g-${s[2]})`}
+              className={`blk st-${s[2]} ${focus && focus !== s[2] ? 'off' : ''} ${active === s ? 'on' : ''}`}
+            />
+          ))}
+        </g>
+        {metricPath && (
+          <motion.path
+            key={`${dayKey}-${metric}`}
+            d={metricPath}
+            className={`night-metric m-${metric}`}
+            initial={{ pathLength: reduced ? 1 : 0, opacity: reduced ? 1 : 0.4 }}
+            animate={{ pathLength: 1, opacity: 1 }}
+            transition={{ duration: reduced ? 0 : 0.5, ease: EASE }}
+          />
+        )}
+        {cursorT != null && (
+          <g className="night-cursor">
+            <line x1={cx} x2={cx} y1={TOP - 4} y2={BASE + 2} />
+            {active && <circle cx={cx} cy={y(active[2]) + BAR / 2} r="3.5" />}
+          </g>
+        )}
+        <text x={PAD_L} y={H - 3} className="night-time">{t2(from)}</text>
+        {showMid && <text x={x(+mid)} y={H - 3} textAnchor="middle" className="night-time">00:00</text>}
+        <text x={W - PAD_R} y={H - 3} textAnchor="end" className="night-time">{t2(to)}</text>
+        <rect
+          x="0" y="0" width={W} height={BASE + 4} fill="transparent" className="night-touch"
+          onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); pick(e); }}
+          onPointerMove={(e) => { if (e.buttons || e.pointerType === 'touch') pick(e); }}
+        />
+      </svg>
+      {metric !== 'stages' && !samples.length && <div className="tiny muted night-note">No {m[1]} readings from the band this night.</div>}
+      {metric !== 'stages' && metricRange && cursorT == null && <div className="tiny muted night-note">{m[1]} {metricRange[0]}–{metricRange[1]} {m[2]} · drag to read a moment</div>}
+      <AnimatePresence>
+        {cursorT != null && active && (
+          <motion.div className="night-tip" style={{ left: tipLeft }} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }}>
+            <b className={`st-txt-${active[2]}`}>{STAGES.find((q) => q[0] === active[2])[1]}</b>{' '}
+            {t2(active[0])}–{t2(active[1])} · {dur((active[1] - active[0]) / 60e3)}
+            {m?.[3] && <div className="tiny">{sample ? `${m[1]} ${sample[1]} ${m[2]} · ${t2(sample[0])}` : 'No reading here'}</div>}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/** Stage share as one stacked bar that grows in; tap a stage to highlight it on the timeline. */
+function StageBar({ sleep, focus, setFocus }) {
+  const reduced = useReducedMotion();
+  const total = STAGES.reduce((a, [k]) => a + (sleep.stageMins[k] || 0), 0) || 1;
+  return (
+    <div className="stage-mix">
+      <div className="stage-bar">
+        {STAGES.map(([k], i) => (
+          <motion.i
+            key={k}
+            className={`st-bg-${k} ${focus && focus !== k ? 'off' : ''}`}
+            initial={{ width: reduced ? `${((sleep.stageMins[k] || 0) / total) * 100}%` : 0 }}
+            animate={{ width: `${((sleep.stageMins[k] || 0) / total) * 100}%` }}
+            transition={{ duration: reduced ? 0 : 0.45, delay: reduced ? 0 : 0.12 + i * 0.05, ease: EASE }}
+          />
+        ))}
+      </div>
+      <div className="stage-keys" role="group" aria-label="Highlight a stage">
+        {STAGES.map(([k, l]) => (
+          <button key={k} type="button" className={`sk ${focus === k ? 'sel' : ''}`} aria-pressed={focus === k} onClick={() => setFocus(focus === k ? null : k)}>
+            <i className={`st-bg-${k}`} />
+            <span>{l}</span>
+            <b>{dur(sleep.stageMins[k] || 0)}</b>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function NightView({ dayKey, setDayKey, metric, setMetric, cursorT, setCursorT, focus, setFocus }) {
   const days = useStore((s) => s.days);
   const keys = keysBack(31);
   const i = keys.indexOf(dayKey);
   const sleep = withStageMins(days[dayKey]?.sleep);
   const move = (dir) => { const k = keys[i + dir]; if (k) { setDayKey(k); setCursorT(null); setFocus(null); } };
+  const step = (dir) => {
+    const segs = sleep.segs;
+    const cur = cursorT != null ? segs.findIndex((s) => cursorT >= s[0] && cursorT < s[1]) : dir > 0 ? -1 : segs.length;
+    const n = segs[Math.min(segs.length - 1, Math.max(0, cur + dir))];
+    setCursorT(n[0] + (n[1] - n[0]) / 2);
+  };
   const summary = sleep && `Asleep ${dur(sleep.mins)}, ${t2(+new Date(sleep.start))} to ${t2(+new Date(sleep.end))}.`
     + (sleep.segs.length ? ' ' + STAGES.map(([k, l]) => `${l} ${dur(sleep.stageMins[k] || 0)}`).join(', ') + '.' : '');
   return (
-    <div>
-      <div className="row-between center-v night-head">
+    <div className="night">
+      <div className="night-head">
         <button type="button" className="icon-btn" disabled={i >= keys.length - 1} onClick={() => move(1)} aria-label="Earlier night">‹</button>
         <div className="night-title">
-          <span className="tiny muted">🌙 {dayLabel(dayKey)}</span>
-          <b className="night-total">{sleep ? dur(sleep.mins) : '—'}</b>
-          {sleep && <span className="tiny muted">{t2(+new Date(sleep.start))} → {t2(+new Date(sleep.end))}</span>}
+          <span className="tiny muted">🌙 {dayLabel(dayKey)}{sleep ? ` · ${t2(+new Date(sleep.start))} → ${t2(+new Date(sleep.end))}` : ''}</span>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.b key={dayKey} className="night-total" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.16 }}>
+              {sleep ? dur(sleep.mins) : '—'}
+            </motion.b>
+          </AnimatePresence>
         </div>
         <button type="button" className="icon-btn" disabled={i <= 0} onClick={() => move(-1)} aria-label="Later night">›</button>
       </div>
@@ -217,98 +259,119 @@ function DayView({ dayKey, setDayKey, metric, setMetric, cursorT, setCursorT, fo
       )}
       {sleep && sleep.segs.length > 0 && (
         <>
-          <div className="metric-chips" role="tablist" aria-label="Show on the timeline">
-            {METRICS.map(([k, l]) => (
-              <button key={k} type="button" role="tab" aria-selected={metric === k} className={`mchip ${metric === k ? 'sel' : ''}`} onClick={() => setMetric(k)}>{l}</button>
-            ))}
+          <StageBar sleep={sleep} focus={focus} setFocus={setFocus} />
+          <div className="night-tools">
+            <div className="metric-chips" role="tablist" aria-label="Show on the timeline">
+              {METRICS.map(([k, l]) => (
+                <button key={k} type="button" role="tab" aria-selected={metric === k} className={`mchip ${metric === k ? 'sel' : ''}`} onClick={() => setMetric(k)}>{l}</button>
+              ))}
+            </div>
+            <div className="steppers">
+              <button type="button" className="icon-btn sm" onClick={() => step(-1)} aria-label="Earlier stage">‹</button>
+              <button type="button" className="icon-btn sm" onClick={() => step(1)} aria-label="Later stage">›</button>
+            </div>
           </div>
-          <NightChart dayKey={dayKey} sleep={sleep} metric={metric} cursorT={cursorT} setCursorT={setCursorT} focus={focus} setFocus={setFocus} />
+          <NightChart dayKey={dayKey} sleep={sleep} metric={metric} cursorT={cursorT} setCursorT={setCursorT} focus={focus} />
         </>
       )}
-      {summary && <p className="tiny muted night-summary">{summary} Source: {sleep.source || 'Health Connect'}.</p>}
+      {summary && <p className="sr-only">{summary} Source: {sleep.source || 'Health Connect'}.</p>}
+      {sleep && <div className="tiny muted night-src">Source: {sleep.source || 'Health Connect'}</div>}
     </div>
   );
 }
 
-// ---------------------------------------------------------------- week / month pattern
-const CLOCK_FROM = 18; // 18:00 the evening before …
-const CLOCK_SPAN = 20; // … to 14:00
-
-function PatternView({ n, selected, setSelected, openNight }) {
+// ---------------------------------------------------------------- week pattern
+function WeekView({ selected, setSelected, openNight }) {
   const days = useStore((s) => s.days);
   const reduced = useReducedMotion();
   const [mode, setMode] = useState('schedule');
-  const rows = keysBack(n).map((k) => ({ key: k, sleep: withStageMins(days[k]?.sleep) }));
+  const rows = keysBack(7).map((k) => ({ key: k, sleep: withStageMins(days[k]?.sleep) }));
   const nights = rows.filter((r) => r.sleep);
-  const pos = (iso, key) => {
+
+  // the clock window fits the week's nights (whole hours), so the bars use the width
+  const hourOf = (iso, key) => {
     const [y, m, d] = key.split('-').map(Number);
-    const origin = new Date(y, m - 1, d - 1, CLOCK_FROM);
-    return Math.min(100, Math.max(0, ((+new Date(iso) - +origin) / 36e5 / CLOCK_SPAN) * 100));
+    return (+new Date(iso) - +new Date(y, m - 1, d)) / 36e5; // hours from the wake day's midnight
   };
+  const lo = nights.length ? Math.floor(Math.min(...nights.map((r) => hourOf(r.sleep.start, r.key)))) - 1 : -6;
+  const hi = nights.length ? Math.ceil(Math.max(...nights.map((r) => hourOf(r.sleep.end, r.key)))) + 1 : 10;
+  const pos = (iso, key) => ((hourOf(iso, key) - lo) / (hi - lo)) * 100;
+  const maxMin = Math.max(480, ...nights.map((r) => r.sleep.mins));
   const avgMins = nights.length ? nights.reduce((a, r) => a + r.sleep.mins, 0) / nights.length : 0;
   const avgClock = (field) => {
-    if (!nights.length) return '—';
-    const mins = nights.map((r) => { const t = new Date(r.sleep[field]); let v = t.getHours() * 60 + t.getMinutes(); if (v < CLOCK_FROM * 60 - 12 * 60) v += 1440; return v; });
-    const v = Math.round(mins.reduce((a, b) => a + b, 0) / mins.length) % 1440;
-    return t2(new Date(2000, 0, 1, Math.floor(v / 60), v % 60));
+    const h = nights.reduce((a, r) => a + hourOf(r.sleep[field], r.key), 0) / nights.length;
+    return t2(new Date(2000, 0, 1, 0, Math.round(h * 60)));
   };
+  const ticks = [];
+  for (let h = Math.ceil(lo / 3) * 3; h <= hi; h += 3) ticks.push(h);
   const sel = rows.find((r) => r.key === selected);
-  const mid = ((24 - CLOCK_FROM) / CLOCK_SPAN) * 100;
+
   return (
-    <div>
-      <div className="row-between center-v">
+    <div className="week">
+      <div className="week-head">
         <div className="seg-switch small-switch" role="tablist">
           {[['schedule', 'Schedule'], ['duration', 'Duration']].map(([k, l]) => (
             <button key={k} type="button" role="tab" aria-selected={mode === k} className={mode === k ? 'sel' : ''} onClick={() => setMode(k)}>{l}</button>
           ))}
         </div>
-        <span className="tiny muted">
-          {nights.length ? (mode === 'schedule' ? `Bed ${avgClock('start')} · up ${avgClock('end')}` : `Avg ${dur(avgMins)}`) : ''}
-          {nights.length ? ` · ${nights.length} night${nights.length > 1 ? 's' : ''}` : ''}
-        </span>
+        {nights.length > 0 && (
+          <span className="tiny muted">
+            {mode === 'schedule' ? `${avgClock('start')} → ${avgClock('end')}` : `avg ${dur(avgMins)}`} · {nights.length} night{nights.length > 1 ? 's' : ''}
+          </span>
+        )}
       </div>
       <AnimatePresence mode="wait" initial={false}>
-        <motion.div key={mode} className={`pattern ${n > 7 ? 'dense' : ''}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduced ? 0 : 0.16 }}>
-          {mode === 'schedule' && <div className="pattern-mid" style={{ left: `calc(40px + (100% - 40px) * ${mid / 100})` }} title="Midnight" />}
-          {rows.map((r) => {
+        <motion.div key={mode} className="pattern" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduced ? 0 : 0.16 }}>
+          <div className="pattern-grid">
+            {mode === 'schedule' && ticks.map((h) => <i key={h} className={h % 24 === 0 ? 'midnight' : ''} style={{ left: `${((h - lo) / (hi - lo)) * 100}%` }} />)}
+          </div>
+          {rows.map((r, idx) => {
             const s = r.sleep;
-            const style = !s ? null : mode === 'schedule'
-              ? { left: `${pos(s.start, r.key)}%`, width: `${Math.max(1, pos(s.end, r.key) - pos(s.start, r.key))}%` }
-              : { left: 0, width: `${Math.min(100, (s.mins / 720) * 100)}%` };
+            const left = s && mode === 'schedule' ? pos(s.start, r.key) : 0;
+            const width = !s ? 0 : mode === 'schedule' ? Math.max(1, pos(s.end, r.key) - pos(s.start, r.key)) : (s.mins / maxMin) * 100;
+            const len = s ? +new Date(s.end) - +new Date(s.start) : 1;
             return (
               <button key={r.key} type="button" className={`pattern-row ${selected === r.key ? 'sel' : ''}`} onClick={() => setSelected(selected === r.key ? null : r.key)} aria-label={s ? `${dayLabel(r.key)}: ${dur(s.mins)}` : `${dayLabel(r.key)}: no sleep recorded`}>
-                <span className="pattern-day">{n > 7 ? r.key.slice(8) : r.key === todayKey() ? 'Last' : dayLabel(r.key).split(' ')[0].replace(',', '')}</span>
+                <span className="pattern-day">{r.key === todayKey() ? 'Last' : dayLabel(r.key).split(' ')[0].replace(',', '')}</span>
                 <span className="pattern-track">
                   {s && (
-                    <span className="pattern-bar" style={style}>
-                      {mode === 'schedule' && s.segs.length > 0 && s.segs.map((g, j) => {
-                        const a = (g[0] - +new Date(s.start)) / (+new Date(s.end) - +new Date(s.start));
-                        const b = (g[1] - g[0]) / (+new Date(s.end) - +new Date(s.start));
-                        return <i key={j} className={`st-${g[2]}`} style={{ left: `${a * 100}%`, width: `${b * 100}%` }} />;
-                      })}
-                    </span>
+                    <motion.span
+                      className="pattern-bar"
+                      style={{ left: `${left}%`, originX: 0 }}
+                      initial={{ width: reduced ? `${width}%` : 0, opacity: reduced ? 1 : 0.3 }}
+                      animate={{ width: `${width}%`, opacity: 1 }}
+                      transition={{ duration: reduced ? 0 : 0.4, delay: reduced ? 0 : idx * 0.035, ease: EASE }}
+                    >
+                      {mode === 'schedule' && s.segs.map((g, j) => (
+                        <i key={j} className={`st-bg-${g[2]}`} style={{ left: `${((g[0] - +new Date(s.start)) / len) * 100}%`, width: `${((g[1] - g[0]) / len) * 100}%` }} />
+                      ))}
+                    </motion.span>
                   )}
+                  {!s && <span className="pattern-none" />}
                 </span>
+                <span className="pattern-val">{s ? dur(s.mins) : '—'}</span>
               </button>
             );
           })}
           <div className="pattern-axis tiny muted">
             {(mode === 'schedule'
-              ? [[0, '18:00'], [30, '00:00'], [60, '06:00'], [90, '12:00']]
-              : [[0, '0 h'], [33.3, '4 h'], [66.7, '8 h'], [100, '12 h']]
-            ).map(([at, l]) => <span key={l} style={{ left: `${at}%`, transform: `translateX(${at === 0 ? 0 : at >= 99 ? -100 : -50}%)` }}>{l}</span>)}
+              ? ticks.map((h) => [((h - lo) / (hi - lo)) * 100, `${String(((h % 24) + 24) % 24).padStart(2, '0')}:00`])
+              : [[0, '0h'], [50, `${Math.round(maxMin / 120)}h`], [100, `${Math.round(maxMin / 60)}h`]]
+            ).map(([at, l]) => <span key={`${at}-${l}`} style={{ left: `${at}%`, transform: `translateX(${at <= 1 ? 0 : at >= 99 ? -100 : -50}%)` }}>{l}</span>)}
           </div>
         </motion.div>
       </AnimatePresence>
-      {sel && (
-        <div className="pattern-detail row-between center-v">
-          <span className="small">
-            <b>{dayLabel(sel.key)}</b>{' '}
-            {sel.sleep ? `${t2(+new Date(sel.sleep.start))} → ${t2(+new Date(sel.sleep.end))} · ${dur(sel.sleep.mins)}` : 'No sleep recorded'}
-          </span>
-          {sel.sleep && <button type="button" className="btn btn-dark small-btn" onClick={() => openNight(sel.key)}>Open night</button>}
-        </div>
-      )}
+      <AnimatePresence>
+        {sel && (
+          <motion.div className="pattern-detail" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: reduced ? 0 : 0.18 }}>
+            <span className="small">
+              <b>{dayLabel(sel.key)}</b>{' '}
+              {sel.sleep ? `${t2(+new Date(sel.sleep.start))} → ${t2(+new Date(sel.sleep.end))} · ${dur(sel.sleep.mins)}` : 'No sleep recorded'}
+            </span>
+            {sel.sleep && <button type="button" className="btn btn-dark small-btn" onClick={() => openNight(sel.key)}>Open night</button>}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -317,30 +380,23 @@ export default function WatchHistory() {
   const days = useStore((s) => s.days);
   // one tap shows the latest recorded night
   const latest = keysBack(31).find((k) => days[k]?.sleep) || todayKey();
-  const [range, setRange] = useState('day');
+  const [range, setRange] = useState('night');
   const [dayKey, setDayKey] = useState(latest);
   const [metric, setMetric] = useState('stages');
   const [cursorT, setCursorT] = useState(null);
   const [focus, setFocus] = useState(null);
-  const [selected, setSelected] = useState({ week: null, month: null });
-  const openNight = (k) => { setDayKey(k); setCursorT(null); setFocus(null); setRange('day'); };
+  const [selected, setSelected] = useState(null);
+  const openNight = (k) => { setDayKey(k); setCursorT(null); setFocus(null); setRange('night'); };
   return (
     <div className="watch-history">
       <div className="seg-switch" role="tablist" aria-label="History range">
-        {[['day', 'Night'], ['week', 'Week'], ['month', 'Month']].map(([k, l]) => (
+        {[['night', 'Night'], ['week', 'Week']].map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={range === k} className={range === k ? 'sel' : ''} onClick={() => setRange(k)}>{l}</button>
         ))}
       </div>
-      {range === 'day' && <DayView dayKey={dayKey} setDayKey={setDayKey} metric={metric} setMetric={setMetric} cursorT={cursorT} setCursorT={setCursorT} focus={focus} setFocus={setFocus} />}
-      {range !== 'day' && (
-        <PatternView
-          key={range}
-          n={range === 'week' ? 7 : 30}
-          selected={selected[range]}
-          setSelected={(k) => setSelected((s) => ({ ...s, [range]: k }))}
-          openNight={openNight}
-        />
-      )}
+      {range === 'night'
+        ? <NightView dayKey={dayKey} setDayKey={setDayKey} metric={metric} setMetric={setMetric} cursorT={cursorT} setCursorT={setCursorT} focus={focus} setFocus={setFocus} />
+        : <WeekView selected={selected} setSelected={setSelected} openNight={openNight} />}
     </div>
   );
 }
