@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { motion } from 'framer-motion';
-import { useStore } from '../lib/store.js';
+import { useRef, useState } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { useStore, getState } from '../lib/store.js';
 import { connectHealth, syncHealth, openHealthConnect, appName } from '../lib/auto.js';
-import { Card, Sparkline, CountUp, Button } from './ui.jsx';
+import { Card, Sparkline, Button } from './ui.jsx';
 import WatchGuide from './WatchGuide.jsx';
+import WatchHistory from './WatchHistory.jsx';
 import { bandSupported, useBand, connectBand, disconnectBand, refreshBand, setBandEvery } from '../lib/band.js';
 
 const ago = (iso) => {
@@ -51,7 +52,14 @@ function BandTimer() {
   const [mins, setMins] = useState(preset ? 45 : every);
   const lastData = Math.max(b.dataAt || 0, ...['hrAt', 'spo2At', 'stressAt', 'hrvAt'].map((k) => (w[k] ? new Date(w[k]).getTime() : 0)));
   const lastCheck = Math.max(b.checkedAt || 0, saved.checkedAt || 0);
-  const now = async () => { setBusy(true); await refreshBand(); setBusy(false); };
+  const [note, setNote] = useState('');
+  const now = async () => {
+    setBusy(true);
+    setNote('');
+    const r = await refreshBand();
+    setBusy(false);
+    setNote(r?.fresh ? 'Checked just now · New reading in' : 'Checked just now · No new reading');
+  };
   const pick = (v) => {
     if (v === 'custom') { setCustom(true); setBandEvery(mins); return; }
     setCustom(false);
@@ -74,6 +82,7 @@ function BandTimer() {
         </div>
       )}
       <span className="tiny muted">🕒 Last reading {when(lastData || null)} · last checked {when(lastCheck || null)}</span>
+      {note && <span className="tiny muted check-note">{note}</span>}
     </div>
   );
 }
@@ -87,10 +96,8 @@ function BandRow() {
   const go = async () => { setBusy(true); await connectBand(); setBusy(false); };
   if (b.state === 'connected') {
     // name, battery and the stop link sit in the card header; here the results, refresh and timer
-    const fresh = b.bpm && Date.now() - b.at < 15000;
     return (
       <div className="band-live">
-        {fresh && <span className="tiny muted">Live: {b.bpm} bpm from {b.name || saved?.name || 'the band'}</span>}
         <BandResults />
         <BandTimer />
       </div>
@@ -125,7 +132,19 @@ export default function WatchCard({ compact = false }) {
   const savedBand = useStore((s) => s.band);
   const bandOn = bandSupported && band.state === 'connected';
   // refresh: Health Connect, plus the band's waiting readings (and a reconnect if it dropped)
-  const sync = async () => { setBusy(true); await Promise.all([syncHealth(), refreshBand()]); setBusy(false); };
+  const [note, setNote] = useState('');
+  const [tab, setTab] = useState('present');
+  const seenHistory = useRef(false);
+  const reduced = useReducedMotion();
+  const sync = async () => {
+    setBusy(true);
+    setNote('');
+    const before = w.hrAt;
+    const [, r] = await Promise.all([syncHealth(), refreshBand()]);
+    setBusy(false);
+    const after = getState().watch?.hrAt;
+    if (!r?.fresh && after === before) setNote('Checked just now · No new reading');
+  };
 
   if (!connected) {
     return (
@@ -148,8 +167,11 @@ export default function WatchCard({ compact = false }) {
     );
   }
 
-  // the heart beats only at the real, synced heart rate; with no reading it stays still
-  const beat = w.hr ? 60 / w.hr : null;
+  // fresh = the heart rate is recent; live = the band is streaming right now
+  const hrAge = w.hrAt ? Date.now() - new Date(w.hrAt).getTime() : Infinity;
+  const fresh = hrAge < 10 * 60e3;
+  const live = bandOn && band.bpm && Date.now() - band.at < 15000;
+  if (tab === 'history') seenHistory.current = true;
   const hasWatch = !!(w.hr || w.spo2 || w.hrv || w.rhr);
   const sources = w.sources || [];
   return (
@@ -158,25 +180,54 @@ export default function WatchCard({ compact = false }) {
       <div className="row-between">
         <span className="b">
           ⌚ {(hasWatch && appName(w.device)) || 'Smartwatch'}
-          {bandOn && <span className="band-badge">📶 {band.name || savedBand?.name || 'Band'}{band.battery != null ? ` · 🔋 ${band.battery}%` : ''}</span>}
+          {bandSupported && savedBand?.on && (
+            <span className="band-badge">
+              <i className={`dot ${bandOn ? 'on' : band.state === 'connecting' || band.state === 'scanning' ? 'wait' : 'off'}`} />
+              {bandOn ? 'Connected' : band.state === 'connecting' || band.state === 'scanning' ? 'Connecting…' : 'Not connected'}
+              {' · '}{band.name || savedBand?.name || 'Band'}{band.battery != null ? ` · 🔋 ${band.battery}%` : ''}
+            </span>
+          )}
         </span>
         <div className="sync-col">
-          <motion.button className="sync" whileTap={{ scale: 0.9 }} onClick={sync} disabled={busy} aria-label="Sync now">
+          <motion.button className="sync" whileTap={{ scale: 0.9 }} onClick={sync} disabled={busy} aria-label="Refresh">
             <motion.span animate={busy ? { rotate: 360 } : { rotate: 0 }} transition={busy ? { repeat: Infinity, duration: 0.8, ease: 'linear' } : {}}>⟳</motion.span>
-            <span className="tiny muted">{busy ? 'syncing' : ago(w.lastSync)}</span>
+            <span className="tiny muted">{busy ? 'checking' : ago(w.lastSync)}</span>
           </motion.button>
           {bandOn && <button type="button" className="tiny link" onClick={() => disconnectBand(true)}>Stop reading the band</button>}
         </div>
       </div>
+      <div className="watch-tabs" role="tablist" aria-label="Watch views">
+        {[['present', 'Present', '〜'], ['history', 'History', '◷']].map(([k, l, ico]) => (
+          <motion.button key={k} type="button" role="tab" aria-selected={tab === k} className={`wt ${k} ${tab === k ? 'sel' : ''}`} whileTap={{ scale: 0.97, transition: { duration: 0.1 } }} onClick={() => setTab(k)}>
+            {tab === k && <motion.span layoutId="wt-glass" className="wt-glass" transition={{ duration: reduced ? 0 : 0.24, ease: [0.2, 0.8, 0.2, 1] }} />}
+            <span className="wt-ico" aria-hidden>{ico}</span> {l}
+          </motion.button>
+        ))}
+      </div>
+      <motion.div key={tab} initial={{ opacity: reduced ? 1 : 0 }} animate={{ opacity: 1 }} transition={{ duration: reduced ? 0 : 0.16 }} hidden={tab !== 'present'}>
       <div className="hr-row">
         <div className="heart-wrap">
-          <motion.div className={`heart ${beat ? '' : 'still'}`} animate={beat ? { scale: [1, 1.22, 1, 1.12, 1] } : { scale: 1 }} transition={beat ? { repeat: Infinity, duration: beat, ease: 'easeInOut' } : {}}>❤️</motion.div>
+          {/* one soft pulse per new reading from the watch or band; no simulated heartbeat */}
+          <motion.div key={w.hrAt || 'none'} className={`heart ${fresh ? '' : 'still'}`} initial={{ scale: fresh && !reduced ? 1.18 : 1 }} animate={{ scale: 1 }} transition={{ duration: 0.45, ease: 'easeOut' }}>❤️</motion.div>
         </div>
         <div className="grow">
-          <div className="big">{w.hr ? <CountUp value={w.hr} /> : '—'}<small className="muted"> bpm</small></div>
-          <div className="tiny muted">{w.hr ? `low ${w.hrMin} · avg ${w.hrAvg} · high ${w.hrMax}` : 'No heart rate from your watch today'}</div>
+          <div className="big num">
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.span key={w.hr ?? 'none'} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduced ? 0 : 0.16 }}>{w.hr ?? '—'}</motion.span>
+            </AnimatePresence>
+            <small className="muted"> bpm</small>
+          </div>
+          <div className="tiny muted">
+            {w.hr ? (live ? <span className="live-tag">● Live</span> : <span>Last reading {hhmm(w.hrAt)}</span>) : 'No heart rate from your watch today'}
+            {w.hr ? ` · low ${w.hrMin} · avg ${w.hrAvg} · high ${w.hrMax}` : ''}
+          </div>
+          {note && <div className="tiny muted check-note">{note}</div>}
         </div>
-        {w.hrTrend && w.hrTrend.some(Boolean) && <div className="hr-spark"><Sparkline data={w.hrTrend.filter(Boolean)} color="#ff6b6b" height={30} /></div>}
+        {w.hrTrend && w.hrTrend.some(Boolean) && (
+          <motion.div key={w.hrAt || 'spark'} className="hr-spark" initial={{ filter: reduced ? 'none' : 'brightness(1.8)' }} animate={{ filter: 'brightness(1)' }} transition={{ duration: 0.6 }}>
+            <Sparkline data={w.hrTrend.filter(Boolean)} color="#ff6b6b" height={30} />
+          </motion.div>
+        )}
       </div>
       <div className="vitals">
         <div><span className="tiny muted">Resting</span><b>{w.rhr ?? '—'}</b><span className="tiny muted">bpm</span></div>
@@ -200,6 +251,8 @@ export default function WatchCard({ compact = false }) {
           </div>
         </div>
       )}
+      </motion.div>
+      <div hidden={tab !== 'history'}>{tab === 'history' || seenHistory.current ? <WatchHistory /> : null}</div>
       <div className="row-between watch-foot"><span className="tiny muted">🔁 Two-way sync on</span><button className="tiny link" onClick={() => setGuide(true)}>Watch setup help</button></div>
     </Card>
     {guideEl}

@@ -79,7 +79,16 @@ export async function syncHealth() {
       const mins = asleep.reduce((a, s) => a + (new Date(s.endDate) - new Date(s.startDate)) / 60000, 0);
       const stages = {};
       asleep.forEach((s) => (s.stages || []).forEach((g) => { stages[g.stage] = (stages[g.stage] || 0) + g.durationMinutes; }));
-      updateDay((d) => ({ ...d, sleep: { start: st.toISOString(), end: en.toISOString(), mins: Math.round(mins), source: 'Health Connect', stages } }));
+      // stage segments for the History timeline: [startMs, endMs, stage]; only what the source recorded
+      const STAGE = { awake: 'awake', rem: 'rem', light: 'light', deep: 'deep' };
+      const segs = [];
+      res.samples.forEach((s) => {
+        if (s.stages?.length) s.stages.forEach((g) => STAGE[g.stage] && segs.push([+new Date(g.startDate), +new Date(g.endDate), STAGE[g.stage]]));
+        else if (STAGE[s.sleepState]) segs.push([+new Date(s.startDate), +new Date(s.endDate), STAGE[s.sleepState]]);
+      });
+      segs.sort((x, y) => x[0] - y[0]);
+      const app = appName(asleep[0].sourceName || asleep[0].sourceId);
+      updateDay((d) => ({ ...d, sleep: { start: st.toISOString(), end: en.toISOString(), mins: Math.round(mins), source: app || 'Health Connect', stages, segs: segs.filter((x) => x[1] > x[0]).slice(0, 400) } }));
     }
   } catch { /* ignore */ }
   try {

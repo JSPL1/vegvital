@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
-import { getState, setState, todayKey } from './store.js';
+import { getState, setState, todayKey, updateDay } from './store.js';
 
 const BandLink = registerPlugin('BandLink');
 export const bandSupported = Capacitor.getPlatform() === 'android';
@@ -48,13 +48,15 @@ export async function collectBand() {
 
 /** Refresh: picks up waiting readings, and reconnects if the band dropped. */
 export async function refreshBand() {
-  if (!bandSupported || !getState().band?.on) return;
+  if (!bandSupported || !getState().band?.on) return { fresh: false };
+  const before = live.dataAt || 0;
   const { connected } = await collectBand();
   if (!connected) await connectBand();
   else { try { await BandLink.setAuto({ minutes: bandEvery(), now: true }); } catch { /* ignore */ } }
   const at = Date.now();
   setLive({ checkedAt: at });
   setState({ band: { ...(getState().band || {}), checkedAt: at } });
+  return { fresh: (live.dataAt || 0) > before };
 }
 
 /** Minutes between timed band checks (0 = off). */
@@ -79,6 +81,7 @@ function result(type, value, at) {
   const [lo, hi] = VALID[key];
   if (!(value >= lo && value <= hi)) return; // not a usable reading: never store it
   setLive({ [key]: value, [`${key}At`]: at });
+  archive(key, value, at);
   if (key === 'hr') { keep(value, at, true); return; }
   const w = getState().watch || {};
   const today = todayKey();
@@ -92,6 +95,20 @@ function result(type, value, at) {
   } });
 }
 
+/**
+ * Keeps every band reading in that day's record too, so History can show past days and nights.
+ * Heart rate at most one point per 5 minutes; every SpO₂ / stress / HRV result.
+ */
+function archive(key, value, at) {
+  updateDay((d) => {
+    const b = d.band || {};
+    const list = Array.isArray(b[key]) ? b[key] : [];
+    const last = list[list.length - 1];
+    if (last && (at <= last[0] || (key === 'hr' && at - last[0] < 5 * 60e3))) return d;
+    return { ...d, band: { ...b, [key]: [...list, [at, value]].slice(-400) } };
+  }, todayKey(new Date(at)));
+}
+
 /** Adds a reading to today's watch data (heart rate, low / avg / high, hourly trend). */
 function keep(bpm, at, force = false) {
   const w = getState().watch || {};
@@ -100,6 +117,7 @@ function keep(bpm, at, force = false) {
   const last = list[list.length - 1];
   if (last && at <= last[0]) return; // already have it
   if (!force && last && at - last[0] < KEEP_EVERY) return;
+  archive('hr', bpm, at);
   const next = [...list, [at, bpm]].slice(-3000);
   const v = next.map((x) => x[1]);
   const buckets = Array(24).fill(null);
