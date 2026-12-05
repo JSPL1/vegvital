@@ -59,6 +59,8 @@ public class BandLinkPlugin extends Plugin {
     // FD DA 10 <len> 01 <type> <value, little-endian>; 02 = measurement finished
     private static final UUID RESULT_SERVICE = uuid16(0xFDDA);
     private static final UUID RESULT_CHAR = uuid16(0xFDD3);
+    // second channel on the same service; the band answers its own app's history requests here
+    private static final UUID DATA_CHAR = uuid16(0xFDD1);
     private final java.util.ArrayDeque<BluetoothGattDescriptor> cccdQueue = new java.util.ArrayDeque<>();
     // readings kept until the app collects them: events sent while the app is in the background
     // (e.g. while measuring in Da Halo) may never reach the web view
@@ -267,6 +269,8 @@ public class BandLinkPlugin extends Plugin {
             BluetoothGattService rs = g.getService(RESULT_SERVICE);
             BluetoothGattCharacteristic rc = rs == null ? null : rs.getCharacteristic(RESULT_CHAR);
             if (rc != null) subscribe(g, rc);
+            BluetoothGattCharacteristic dc = rs == null ? null : rs.getCharacteristic(DATA_CHAR);
+            if (dc != null) subscribe(g, dc);
             nextCccd(g);
             if (pending != null) {
                 JSObject r = info(g.getDevice());
@@ -289,7 +293,9 @@ public class BandLinkPlugin extends Plugin {
         }
 
         @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) {
+            if (RESULT_CHAR.equals(c.getUuid()) || DATA_CHAR.equals(c.getUuid())) rawLog(c.getUuid(), c.getValue());
             if (RESULT_CHAR.equals(c.getUuid())) { result(c.getValue()); return; }
+            if (DATA_CHAR.equals(c.getUuid())) return;
             if (!HR_MEASUREMENT.equals(c.getUuid())) return;
             byte[] v = c.getValue();
             if (v == null || v.length < 2) return;
@@ -327,6 +333,14 @@ public class BandLinkPlugin extends Plugin {
             if (g.writeDescriptor(d)) return;
         }
         readBattery(g);
+    }
+
+    /** Raw packets from the band's private channels, to the system log (tag BandLink) for decoding. */
+    private void rawLog(UUID u, byte[] v) {
+        if (v == null) return;
+        StringBuilder b = new StringBuilder();
+        for (byte x : v) b.append(String.format("%02X", x & 0xff));
+        android.util.Log.i("BandLink", (DATA_CHAR.equals(u) ? "FDD1 " : "FDD3 ") + b);
     }
 
     /** A measurement result from the band: FD DA 10 len 01 type value(LE). */
