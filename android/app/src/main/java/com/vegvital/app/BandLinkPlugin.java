@@ -293,8 +293,7 @@ public class BandLinkPlugin extends Plugin {
         }
 
         @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) {
-            if (RESULT_CHAR.equals(c.getUuid()) || DATA_CHAR.equals(c.getUuid())) rawLog(c.getUuid(), c.getValue());
-            if (RESULT_CHAR.equals(c.getUuid())) { result(c.getValue()); return; }
+            if (RESULT_CHAR.equals(c.getUuid())) { byte[] rv = c.getValue(); if (!history(rv)) result(rv); return; }
             if (DATA_CHAR.equals(c.getUuid())) return;
             if (!HR_MEASUREMENT.equals(c.getUuid())) return;
             byte[] v = c.getValue();
@@ -335,12 +334,29 @@ public class BandLinkPlugin extends Plugin {
         readBattery(g);
     }
 
-    /** Raw packets from the band's private channels, to the system log (tag BandLink) for decoding. */
-    private void rawLog(UUID u, byte[] v) {
-        if (v == null) return;
+    /**
+     * The band's stored history (sleep stages, timed heart rate / HRV / SpO2 / stress, measurement
+     * lists). The band answers its own app's sync on the shared results channel, so every such
+     * packet that arrives while VegVital is connected is passed on as raw bytes and decoded in the app.
+     */
+    private boolean history(byte[] v) {
+        if (v == null || v.length < 7) return false;
+        if ((v[0] & 0xff) != 0xFD || (v[1] & 0xff) != 0xDA || (v[2] & 0xff) != 0x10) return false;
+        int kind = v[4] & 0xff;
+        if (kind != 0x02 && kind != 0x07) return false;
         StringBuilder b = new StringBuilder();
         for (byte x : v) b.append(String.format("%02X", x & 0xff));
-        android.util.Log.i("BandLink", (DATA_CHAR.equals(u) ? "FDD1 " : "FDD3 ") + b);
+        long at = System.currentTimeMillis();
+        lastData = at;
+        JSObject o = new JSObject();
+        o.put("hex", b.toString());
+        o.put("at", at);
+        JSObject k = new JSObject();
+        k.put("hex", b.toString());
+        k.put("at", at);
+        keep("raw", k);
+        notifyListeners("raw", o);
+        return true;
     }
 
     /** A measurement result from the band: FD DA 10 len 01 type value(LE). */

@@ -4,6 +4,7 @@ export const WHATS_NEW = [
   {
     title: 'Your band’s SpO₂, stress and HRV in VegVital',
     items: [
+      '🌙 Da Halo bands: when Da Halo syncs while VegVital is connected, VegVital now keeps the band’s history too: your night’s sleep stages (light, deep, REM, awake) and the heart rate, HRV, SpO₂ and stress the band recorded through the day and night.',
       '◷ Watch card: Present and History tabs. History shows your night as a stage timeline: drag across it to see each stage, and your heart rate, HRV or SpO₂ at that moment. Week and Month show when you slept and for how long.',
       '❤️ Present shows “Live” only while the band is streaming, otherwise the time of the last reading; refresh says when nothing new came in.',
       '⟳ Watch card: “Get data from band”, an automatic check every 30 min, 1 hour, 2 hours or your own time, and when the last reading came in. Results measured in Da Halo while VegVital is in the background are no longer missed.',

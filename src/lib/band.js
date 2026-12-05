@@ -5,6 +5,7 @@ import { useSyncExternalStore } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { getState, setState, todayKey, updateDay } from './store.js';
+import { decodeHistory } from './bandHistory.js';
 
 const BandLink = registerPlugin('BandLink');
 export const bandSupported = Capacitor.getPlatform() === 'android';
@@ -24,6 +25,7 @@ async function listen() {
   await BandLink.addListener('state', (s) => setLive({ state: s.state, ...(s.name ? { name: s.name } : {}) }));
   await BandLink.addListener('battery', (b) => setLive({ battery: b.battery }));
   await BandLink.addListener('heartRate', (h) => { setLive({ bpm: h.bpm, at: h.at, dataAt: h.at }); keep(h.bpm, h.at); });
+  await BandLink.addListener('raw', (r) => { setLive({ dataAt: r.at }); history([r.hex]); });
   await BandLink.addListener('reading', (r) => { setLive({ dataAt: r.at }); if (fresh(`r${r.type}:${r.at}`)) result(r.type, r.value, r.at); });
 }
 
@@ -38,6 +40,7 @@ export async function collectBand() {
     const { items = [], connected, lastCheck, lastData } = await BandLink.drain();
     if (lastCheck) setLive({ checkedAt: Math.max(live.checkedAt || 0, lastCheck) });
     if (lastData) setLive({ dataAt: Math.max(live.dataAt || 0, lastData) });
+    history(items.filter((o) => o.kind === 'raw').map((o) => o.hex));
     for (const o of items) {
       if (o.kind === 'reading' && fresh(`r${o.type}:${o.at}`)) result(o.type, o.value, o.at);
       if (o.kind === 'heartRate') keep(o.bpm, o.at);
@@ -107,6 +110,62 @@ function archive(key, value, at) {
     if (last && (at <= last[0] || (key === 'hr' && at - last[0] < 5 * 60e3))) return d;
     return { ...d, band: { ...b, [key]: [...list, [at, value]].slice(-400) } };
   }, todayKey(new Date(at)));
+}
+
+/**
+ * History the band sent while its own app synced: sleep stages for each night, and the band's timed and
+ * measured heart rate / HRV / SpO₂ / stress. Merged into each day's record; repeats are ignored.
+ */
+function history(hexes) {
+  const byDay = {};
+  const newest = {};
+  for (const hex of hexes) {
+    if (!hex || !fresh(`x${hex}`)) continue;
+    const r = decodeHistory(hex);
+    if (!r) continue;
+    for (const [key, at, value] of r.points) {
+      const k = todayKey(new Date(at));
+      ((byDay[k] = byDay[k] || {})[key] = byDay[k][key] || []).push([at, value]);
+      if (!newest[key] || at > newest[key][0]) newest[key] = [at, value];
+    }
+    if (r.sleep && !r.sleep.nap) saveSleep(r.sleep);
+  }
+  for (const [k, add] of Object.entries(byDay)) {
+    updateDay((d) => {
+      const b = { ...(d.band || {}) };
+      for (const [key, pts] of Object.entries(add)) {
+        const list = Array.isArray(b[key]) ? [...b[key]] : [];
+        for (const p of pts) if (!list.some((x) => Math.abs(x[0] - p[0]) < 2 * 60e3)) list.push(p);
+        list.sort((x, y) => x[0] - y[0]);
+        b[key] = list.slice(-400);
+      }
+      return { ...d, band: b };
+    }, k);
+  }
+  // the latest band reading also becomes the current one, if it is newer than what the card shows
+  const w = getState().watch || {};
+  for (const [key, [at, value]] of Object.entries(newest)) {
+    const shown = w[`${key}At`] ? +new Date(w[`${key}At`]) : 0;
+    if (at > shown && Date.now() - at < 24 * 3600e3) result(CODE[key], value, at);
+  }
+}
+
+const CODE = { hr: 0x09, hrv: 0x0a, spo2: 0x0b, stress: 0x0e };
+
+/** A night from the band: stages and timeline. Replaces estimates, never another app's recorded night. */
+function saveSleep(sl) {
+  const k = todayKey(new Date(sl.end));
+  const name = getState().band?.name || live.name || 'Band';
+  updateDay((d) => {
+    const cur = d.sleep;
+    const estimate = !cur || /^Auto|Usual/.test(cur.source || '');
+    if (!estimate && cur.source !== name && cur.segs?.length) return d;
+    const mins = sl.stages.light + sl.stages.deep + sl.stages.rem;
+    return { ...d, sleep: {
+      start: new Date(sl.start).toISOString(), end: new Date(sl.end).toISOString(), mins,
+      source: name, stages: sl.stages, segs: sl.segs,
+    } };
+  }, k);
 }
 
 /** Adds a reading to today's watch data (heart rate, low / avg / high, hourly trend). */
