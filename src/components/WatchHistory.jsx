@@ -195,6 +195,99 @@ function NightChart({ dayKey, sleep, metric, cursorT, setCursorT, focus }) {
   );
 }
 
+// ---------------------------------------------------------------- dedicated metric graph
+const MW = 340, MPAD_L = 6, MPAD_R = 32, MTOP = 10, MBOT = 18, MPLOT = 92;
+const MH = MTOP + MPLOT + MBOT;
+
+/** A full graph of one band metric (Heart / HRV / SpO₂) over the night: gradient area, line, min/avg/max, drag to read. */
+function MetricChart({ dayKey, sleep, metric, cursorT, setCursorT }) {
+  const days = useStore((s) => s.days);
+  const reduced = useReducedMotion();
+  const svgRef = useRef(null);
+  const m = METRICS.find((q) => q[0] === metric);
+  const from = sleep.segs[0][0];
+  const to = sleep.segs[sleep.segs.length - 1][1];
+  const span = Math.max(1, to - from);
+  const samples = useMemo(() => nightSamples(days, dayKey, metric, from, to), [days, dayKey, metric, from, to]);
+  const x = (t) => MPAD_L + ((t - from) / span) * (MW - MPAD_L - MPAD_R);
+
+  if (!samples.length) {
+    return <div className="metric-chart empty"><div className="tiny muted night-note">No {m[1]} readings from the band this night.</div></div>;
+  }
+  const vs = samples.map((p) => p[1]);
+  const lo = Math.min(...vs), hi = Math.max(...vs);
+  const avg = Math.round(vs.reduce((a, b) => a + b, 0) / vs.length);
+  const pad = Math.max(1, (hi - lo) * 0.2);
+  const yLo = lo - pad, yHi = hi + pad;
+  const yv = (v) => MTOP + (1 - (v - yLo) / Math.max(1, yHi - yLo)) * MPLOT;
+  const floor = MTOP + MPLOT;
+
+  // line + gradient area, broken only across a real hole (overnight readings are often 20–40 min apart)
+  const gapMs = 90 * 60e3;
+  let line = '', area = '';
+  samples.forEach((p, i) => {
+    const gap = i && p[0] - samples[i - 1][0] > gapMs;
+    const px = x(p[0]).toFixed(1), py = yv(p[1]).toFixed(1);
+    if (!i || gap) { if (i) area += `L${x(samples[i - 1][0]).toFixed(1)},${floor} Z `; line += `M${px},${py} `; area += `M${px},${floor} L${px},${py} `; }
+    else { line += `L${px},${py} `; area += `L${px},${py} `; }
+  });
+  area += `L${x(samples[samples.length - 1][0]).toFixed(1)},${floor} Z`;
+
+  const near = cursorT != null ? samples.reduce((b, p) => (Math.abs(p[0] - cursorT) < Math.abs((b?.[0] ?? Infinity) - cursorT) ? p : b), null) : null;
+  const sample = near && Math.abs(near[0] - cursorT) <= m[3] * 60e3 ? near : null;
+  const pick = (e) => {
+    const r = svgRef.current.getBoundingClientRect();
+    const px = ((e.clientX - r.left) / r.width) * MW;
+    const t = from + ((px - MPAD_L) / (MW - MPAD_L - MPAD_R)) * span;
+    setCursorT(Math.min(to - 1, Math.max(from, t)));
+  };
+  const guides = hi === lo ? [[hi, 'avg']] : [[hi, 'hi'], [avg, 'avg'], [lo, 'lo']];
+  const reveal = reduced ? 0 : 0.4;
+
+  return (
+    <div className={`metric-chart m-${metric}`}>
+      <div className="metric-stats">
+        <b className="metric-now">{sample ? sample[1] : avg}<u>{m[2]}</u></b>
+        <span className="tiny muted">{sample ? `at ${t2(sample[0])}` : `avg ${avg} · low ${lo} · high ${hi}`}</span>
+      </div>
+      <svg ref={svgRef} viewBox={`0 0 ${MW} ${MH}`} role="img" aria-label={`${m[1]} through the night, average ${avg} ${m[2]}`}>
+        <defs>
+          <linearGradient id={`ma-${dayKey}-${metric}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" className="ma-a" /><stop offset="1" className="ma-b" />
+          </linearGradient>
+          <clipPath id={`mrev-${dayKey}-${metric}`}>
+            <motion.rect key={`${dayKey}-${metric}`} x="0" y="0" height={MH} initial={{ width: reveal ? 0 : MW }} animate={{ width: MW }} transition={{ duration: reveal, ease: EASE }} />
+          </clipPath>
+        </defs>
+        {guides.map(([v, c]) => (
+          <g key={c}>
+            <line x1={MPAD_L} x2={MW - MPAD_R} y1={yv(v)} y2={yv(v)} className={`mguide ${c}`} />
+            <text x={MW - MPAD_R + 3} y={yv(v) + 3} className="mguide-txt">{v}</text>
+          </g>
+        ))}
+        <g clipPath={`url(#mrev-${dayKey}-${metric})`}>
+          <path d={area} className="marea" fill={`url(#ma-${dayKey}-${metric})`} />
+          <motion.path d={line} className="mline" initial={{ pathLength: reduced ? 1 : 0 }} animate={{ pathLength: 1 }} transition={{ duration: reduced ? 0 : 0.55, ease: EASE }} />
+        </g>
+        {sample && (
+          <g className="night-cursor">
+            <line x1={x(sample[0])} x2={x(sample[0])} y1={MTOP - 4} y2={floor} />
+            <circle cx={x(sample[0])} cy={yv(sample[1])} r="3.8" />
+          </g>
+        )}
+        <text x={MPAD_L} y={MH - 3} className="night-time">{t2(from)}</text>
+        <text x={x(to)} y={MH - 3} textAnchor="end" className="night-time">{t2(to)}</text>
+        <rect
+          x="0" y="0" width={MW} height={floor + 4} fill="transparent" className="night-touch"
+          onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); pick(e); }}
+          onPointerMove={(e) => { if (e.buttons || e.pointerType === 'touch') pick(e); }}
+        />
+      </svg>
+      <div className="tiny muted night-note">{sample ? `${m[1]} ${sample[1]} ${m[2]} · ${t2(sample[0])}` : `${samples.length} readings · drag to read a moment`}</div>
+    </div>
+  );
+}
+
 /** Stage share as one stacked bar that grows in; tap a stage to highlight it on the timeline. */
 function StageBar({ sleep, focus, setFocus }) {
   const reduced = useReducedMotion();
@@ -271,7 +364,9 @@ function NightView({ dayKey, setDayKey, metric, setMetric, cursorT, setCursorT, 
               <button type="button" className="icon-btn sm" onClick={() => step(1)} aria-label="Later stage">›</button>
             </div>
           </div>
-          <NightChart dayKey={dayKey} sleep={sleep} metric={metric} cursorT={cursorT} setCursorT={setCursorT} focus={focus} />
+          {metric === 'stages'
+            ? <NightChart dayKey={dayKey} sleep={sleep} metric={metric} cursorT={cursorT} setCursorT={setCursorT} focus={focus} />
+            : <MetricChart dayKey={dayKey} sleep={sleep} metric={metric} cursorT={cursorT} setCursorT={setCursorT} />}
         </>
       )}
       {summary && <p className="sr-only">{summary} Source: {sleep.source || 'Health Connect'}.</p>}
