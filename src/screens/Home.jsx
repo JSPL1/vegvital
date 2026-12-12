@@ -88,7 +88,7 @@ export default function Home({ go, openScan, toast }) {
           </div>
         </div>
         <div className="hero-body">
-          <Gauge size={142} stroke={13} value={t.kcal} max={profile.targetKcal + out} over={over} id="hero">
+          <Gauge size={104} stroke={10} value={t.kcal} max={profile.targetKcal + out} over={over} id="hero">
             <div className="big"><CountUp value={Math.abs(left)} /></div>
             <div className={`tiny ${over ? 'over-text' : 'muted'}`}>{over ? 'kcal over' : 'kcal left'}</div>
           </Gauge>
@@ -294,7 +294,7 @@ function StepsTile({ day, profile, go }) {
   return (
     <Card className="tile steps-tile" onClick={() => go('move')} glow="#FF4081">
       <div className="tile-head"><span>👟 Steps</span><Pill color={reached ? '#00B386' : '#D6336C'}>{reached ? '🎉 goal' : day.stepsSource === 'Health Connect' ? 'auto' : 'sensor'}</Pill></div>
-      <Gauge size={108} stroke={9} value={steps} max={profile.stepGoal} colors={['#FF4081', '#8570FF']} warn={['#00D99A', '#00D9FF']} over={reached} id="steps" delay={0.2} ticks={32}>
+      <Gauge size={70} stroke={7} value={steps} max={profile.stepGoal} colors={['#FF4081', '#8570FF']} warn={['#00D99A', '#00D9FF']} over={reached} id="steps" delay={0.2} ticks={24}>
         <span className="shoe">👟</span>
         <b className="steps-num"><CountUp value={steps} /></b>
         <span className="tiny muted">/{(profile.stepGoal / 1000).toFixed(profile.stepGoal % 1000 ? 1 : 0)}k</span>
