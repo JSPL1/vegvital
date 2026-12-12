@@ -183,6 +183,18 @@ const BASE_FOODS = [
   F('kheer', 'Rice kheer', '🍮', '1 bowl (150 g)', 230, 6, 36, 7, 0.4, 'Sweets', ['sugary']),
   F('ladoo', 'Besan ladoo', '🟡', '1 pc', 185, 3.5, 20, 10, 1, 'Sweets', ['sugary']),
   F('ice_cream', 'Ice cream', '🍨', '1 scoop (70 g)', 145, 2.5, 17, 7.5, 0.5, 'Sweets', ['sugary']),
+
+  // ---- Sides, condiments & extras (common items people search for)
+  F('pickle', 'Pickle / achar', '🥒', '1 tsp (10 g)', 30, 0.2, 1.5, 2.6, 0.3, 'Sides', ['salty']),
+  F('mango_pickle', 'Mango pickle (aam ka achar)', '🥭', '1 tsp (10 g)', 30, 0.2, 1.4, 2.6, 0.3, 'Sides', ['salty']),
+  F('lemon_pickle', 'Lemon pickle (nimbu achar)', '🍋', '1 tsp (10 g)', 22, 0.2, 2, 1.5, 0.4, 'Sides', ['salty']),
+  F('papad_roasted', 'Papad (roasted)', '🫓', '1 papad (13 g)', 45, 3, 7, 0.5, 1.2, 'Sides'),
+  F('papad_fried', 'Papad (fried)', '🫓', '1 papad (13 g)', 70, 2.8, 6.5, 3.8, 1.1, 'Sides', ['fried']),
+  F('green_chutney', 'Green chutney (mint–coriander)', '🌿', '1 tbsp (15 g)', 15, 0.4, 2, 0.5, 0.6, 'Sides'),
+  F('coconut_chutney', 'Coconut chutney', '🥥', '2 tbsp (30 g)', 70, 1, 3, 6, 1.5, 'Sides'),
+  F('tomato_ketchup', 'Tomato ketchup / sauce', '🍅', '1 tbsp (15 g)', 18, 0.2, 4.5, 0, 0.1, 'Sides', ['sugary']),
+  F('jaggery', 'Jaggery (gur)', '🟫', '10 g', 38, 0.1, 9.7, 0, 0, 'Sweets', ['sugary']),
+  F('honey', 'Honey', '🍯', '1 tsp (7 g)', 22, 0, 5.8, 0, 0, 'Sweets', ['sugary']),
 ];
 
 const ids = new Set(BASE_FOODS.map((f) => f.id));
@@ -211,6 +223,67 @@ export function findFood(name) {
 }
 
 export const FOOD_BY_ID = Object.fromEntries(FOODS.map((f) => [f.id, f]));
+
+const norm = (s) => (s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+// common synonyms so a word people type finds the dish even under another name
+const SYN = {
+  pickle: 'achar', achar: 'pickle', curd: 'dahi yogurt', dahi: 'curd yogurt', yogurt: 'curd dahi',
+  roti: 'chapati phulka', chapati: 'roti phulka', phulka: 'roti chapati', bread: 'toast',
+  rice: 'chawal bhat', chawal: 'rice', potato: 'aloo', aloo: 'potato', brinjal: 'baingan eggplant',
+  baingan: 'brinjal eggplant', ladyfinger: 'bhindi okra', bhindi: 'okra ladyfinger', okra: 'bhindi',
+  cauliflower: 'gobi', gobi: 'cauliflower', paneer: 'cottage cheese', chickpea: 'chana chole',
+  chana: 'chickpea chole', chole: 'chana chickpea', lentil: 'dal', dal: 'lentil', milk: 'doodh',
+  curdrice: 'dahi', buttermilk: 'chaas', papad: 'papadum appalam', tea: 'chai', coffee: 'coffee',
+  sprouts: 'moong', peanut: 'groundnut moongphali', groundnut: 'peanut', jaggery: 'gur',
+  sugar: 'cheeni', chutney: 'dip', idli: 'idly', dosa: 'dosai', vada: 'vadai bara bada',
+};
+
+/**
+ * Foolproof food search: tokenised, order-independent, with synonyms and a light fuzzy fallback.
+ * Returns the best matches from the bundled list for this diet. Never throws.
+ */
+export function searchFoods(query, diet = 'veg', limit = 24) {
+  const q = norm(query);
+  if (q.length < 2) return [];
+  const list = foodsForDiet(diet);
+  const toks = [...new Set(q.split(' ').filter(Boolean).flatMap((t) => [t, ...(SYN[t] ? SYN[t].split(' ') : [])]))];
+  const scored = [];
+  for (const f of list) {
+    const name = norm(f.name);
+    const hay = norm(`${f.name} ${f.region || ''} ${f.cat} ${(f.tags || []).join(' ')}`);
+    let sc = 0;
+    if (name === q) sc = 1000;
+    else if (name.startsWith(q)) sc = 600;
+    else if (hay.includes(q)) sc = 400;
+    else {
+      const words = hay.match(/[a-z0-9]+/g) || [];
+      let hits = 0, fuzzy = 0;
+      for (const t of toks) {
+        if (hay.includes(t)) hits++;
+        else if (t.length >= 4 && words.some((w) => near1(w, t))) fuzzy++; // one-character typo
+      }
+      if (!hits && !fuzzy) continue;
+      sc = hits * 80 + fuzzy * 45 + (hits + fuzzy === toks.length ? 50 : 0);
+    }
+    sc -= Math.min(20, Math.round(name.length / 3)); // prefer shorter, more specific names
+    scored.push([sc, f]);
+  }
+  return scored.sort((a, b) => b[0] - a[0]).slice(0, limit).map((x) => x[1]);
+}
+
+// true if the two words differ by at most one edit (insert/delete/substitute)
+function near1(a, b) {
+  if (a === b) return true;
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  let i = 0, j = 0, edits = 0;
+  while (i < la && j < lb) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (la > lb) i++; else if (lb > la) j++; else { i++; j++; }
+  }
+  return edits + (la - i) + (lb - j) <= 1;
+}
 
 export const CATEGORIES = [...new Set(FOODS.map((f) => f.cat))];
 export const categoriesForDiet = (diet) => [...new Set(foodsForDiet(diet).map((f) => f.cat))];

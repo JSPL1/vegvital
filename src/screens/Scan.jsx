@@ -8,22 +8,25 @@ import { queuePhoto, importGalleryPhotos } from '../lib/pending.js';
 import { newPhotoId, savePhotoFile, addDiary } from '../lib/photos.js';
 import { dayTotals, burned } from '../lib/calc.js';
 import { MEAL_SLOTS, mealSlots, planForDate } from '../data/plan.js';
-import { sumNutrition, foodsForDiet, healthScore, findFood } from '../data/foods.js';
+import { sumNutrition, foodsForDiet, healthScore, searchFoods } from '../data/foods.js';
 import { Button, Ring, CountUp, tap } from '../components/ui.jsx';
 import { findBarcode, lookupBarcode, searchPackaged } from '../lib/foodfacts.js';
 
 const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 function guessSlot() {
   const d = new Date(); const n = d.getHours() * 60 + d.getMinutes();
-  const slots = mealSlots();
-  let best = slots[0], diff = 1e9;
-  for (const s of slots) { const df = Math.abs(toMin(s.time) - n); if (df < diff) { diff = df; best = s; } }
+  const off = new Set(getState().profile?.offSlots || []);
+  const all = mealSlots();
+  const slots = all.filter((s) => !off.has(s.key));
+  const pick = slots.length ? slots : all;
+  let best = pick[0], diff = 1e9;
+  for (const s of pick) { const df = Math.abs(toMin(s.time) - n); if (df < diff) { diff = df; best = s; } }
   return best.key;
 }
 
 const MSGS = ['Spotting every item on your plate…', 'Estimating portion sizes…', 'Counting oil & ghee…', 'Calculating protein & fibre…', 'Scoring how healthy it is…'];
 
-export default function Scan({ onClose, initialSlot, go }) {
+export default function Scan({ onClose, initialSlot, addMode, go }) {
   const profile = useStore((s) => s.profile);
   const provider = activeProvider(profile);
   const [img, setImg] = useState(null);
@@ -38,6 +41,8 @@ export default function Scan({ onClose, initialSlot, go }) {
   const [pendingId, setPendingId] = useState(null);
   const photoId = useRef(null);
   const [imported, setImported] = useState(0);
+  // meals the user still has (turned-off meals are hidden everywhere they could be added)
+  const activeSlots = mealSlots(profile).filter((s) => !(profile.offSlots || []).includes(s.key));
 
   useEffect(() => { if (stage !== 'analyzing') return; const t = setInterval(() => setMsg((m) => (m + 1) % MSGS.length), 1600); return () => clearInterval(t); }, [stage]);
   useEffect(() => { if (Capacitor.isNativePlatform()) capture(CameraSource.Camera); }, []);
@@ -110,12 +115,29 @@ export default function Scan({ onClose, initialSlot, go }) {
 
   function save() {
     tap();
+    const newId = photoId.current || undefined;
     updateDay((d) => {
       const meals = { ...d.meals };
-      meals[slot] = { items: res.items, source: res.quick ? 'quick-pick' : 'photo', time: new Date().toISOString(), name: res.meal_name, score: res.health_score, photoId: photoId.current || undefined, ...(res.quick && pendingId ? { pendingId } : {}) };
+      const prev = meals[slot];
+      // "Add another photo": keep the meal's existing foods and append the new ones (dosa, then bara, then idli…)
+      const merge = addMode && prev && Array.isArray(prev.items) && prev.items.length;
+      const items = merge ? [...prev.items, ...res.items] : res.items;
+      const prevIds = merge ? (prev.photoIds || (prev.photoId ? [prev.photoId] : [])) : [];
+      const photoIds = [...prevIds, ...(newId ? [newId] : [])];
+      const name = merge ? [prev.name, res.meal_name].filter(Boolean).join(' + ') : res.meal_name;
+      meals[slot] = {
+        items,
+        source: merge ? 'photo' : (res.quick ? 'quick-pick' : 'photo'),
+        time: new Date().toISOString(),
+        name,
+        score: merge ? healthScore(sumNutrition(items), []) : res.health_score,
+        photoId: photoIds[0],
+        ...(photoIds.length ? { photoIds } : {}),
+        ...(res.quick && pendingId ? { pendingId } : {}),
+      };
       return { ...d, meals };
     });
-    if (photoId.current) addDiary({ id: photoId.current, slot, status: res.quick && pendingId ? 'waiting' : 'done', name: res.meal_name, kcal: Math.round(sumNutrition(res.items).kcal) });
+    if (newId) addDiary({ id: newId, slot, status: res.quick && pendingId ? 'waiting' : 'done', name: res.meal_name, kcal: Math.round(sumNutrition(res.items).kcal) });
     onClose(true);
   }
 
@@ -124,15 +146,6 @@ export default function Scan({ onClose, initialSlot, go }) {
 
   return (
     <motion.div className="scan" initial={{ opacity: 0, scale: 1.05 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }}>
-      <div className="scan-top">
-        <button className="icon-btn" onClick={() => onClose(false)}>✕</button>
-        <div className="slot-scroll">
-          {MEAL_SLOTS.map((s) => (
-            <button key={s.key} className={`chipbtn ${slot === s.key ? 'on' : ''}`} onClick={() => setSlot(s.key)}>{s.icon} {s.label}</button>
-          ))}
-        </div>
-      </div>
-
       <div className="scan-photo">
         {img ? <motion.img src={img} initial={{ scale: 1.2, filter: 'blur(10px)' }} animate={{ scale: 1, filter: 'blur(0px)' }} /> : (
           <div className="scan-empty">
@@ -140,6 +153,15 @@ export default function Scan({ onClose, initialSlot, go }) {
             <p className="muted">Point at your plate</p>
           </div>
         )}
+        {/* meal picker overlaid on the photo (semi-transparent), so the whole plate stays visible */}
+        <div className="slot-overlay">
+          <button className="icon-btn scan-close" onClick={() => onClose(false)} aria-label="Close">✕</button>
+          <div className="slot-scroll">
+            {activeSlots.map((s) => (
+              <button key={s.key} className={`chipbtn ${slot === s.key ? 'on' : ''}`} onClick={() => setSlot(s.key)}>{s.icon} {s.label}</button>
+            ))}
+          </div>
+        </div>
         {stage === 'analyzing' && (
           <>
             <motion.div className="scanline" animate={{ top: ['0%', '100%', '0%'] }} transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }} />
@@ -214,7 +236,7 @@ export default function Scan({ onClose, initialSlot, go }) {
             <div className="row-between"><b className="small">Foods found ({res.items.length})</b><span className="tiny muted">tap a name to rename</span></div>
             <ItemEditor items={res.items} diet={profile.diet} onChange={(items) => setRes((r) => ({ ...r, items }))} />
             <div className="tip-line small">💡 {res.tip}</div>
-            <Button className="full" disabled={!res.items.length} onClick={save}>✓ Save to {MEAL_SLOTS.find((s) => s.key === slot)?.label}</Button>
+            <Button className="full" disabled={!res.items.length} onClick={save}>{addMode ? '➕ Add to ' : '✓ Save to '}{MEAL_SLOTS.find((s) => s.key === slot)?.label}</Button>
           </motion.div>
         )}
       </AnimatePresence>
@@ -227,69 +249,113 @@ const SNACK = ['Snack', 'Fruit', 'Drinks', 'Breakfast', 'Sweets', 'Dairy'];
 const MAIN = ['Dal', 'Sabzi', 'Grains', 'Protein', 'Dairy', 'Snack'];
 const CAT_ORDER = { pre: ['Nuts', 'Drinks', 'Fruit'], breakfast: ['Breakfast', 'Dairy', 'Protein', 'Fruit', 'Drinks'], msnack: SNACK, lunch: MAIN, esnack: SNACK, dinner: MAIN, post: ['Dairy', 'Drinks', 'Fruit', 'Sweets'] };
 
+const rid = () => Math.random().toString(36).slice(2, 7);
+const num = (v, d = 0) => { const n = parseFloat(v); return Number.isFinite(n) ? n : d; };
+
+/** Edit (or create) a food fully: name, emoji, serving, kcal and macros. Used for fixing a wrong
+ *  scan and for adding a food manually when the search has no match. */
+function FoodForm({ initial, submitLabel, onSave, onCancel }) {
+  const [f, setF] = useState({ emoji: '🍽️', name: '', serving: '1 serving', kcal: '', p: '', c: '', f: '', fb: '', qty: 1, ...initial });
+  const upd = (k, v) => setF((o) => ({ ...o, [k]: v }));
+  const ok = f.name.trim() && num(f.kcal, -1) >= 0;
+  return (
+    <div className="food-form col gap-s">
+      <div className="row gap-s">
+        <input className="input input-s emoji-in" value={f.emoji} onChange={(e) => upd('emoji', [...e.target.value].slice(-2).join(''))} aria-label="Emoji" />
+        <input className="input input-s grow" autoFocus placeholder="Food name" value={f.name} onChange={(e) => upd('name', e.target.value)} aria-label="Food name" />
+      </div>
+      <input className="input input-s" placeholder="Serving, e.g. 1 bowl (150 g)" value={f.serving} onChange={(e) => upd('serving', e.target.value)} aria-label="Serving size" />
+      <div className="macro-inputs">
+        {[['kcal', 'kcal'], ['p', 'P g'], ['c', 'C g'], ['f', 'F g'], ['fb', 'Fb g']].map(([k, l]) => (
+          <label key={k} className="mi"><span className="tiny muted">{l}</span>
+            <input className="input input-s" type="number" inputMode="decimal" min="0" value={f[k]} onChange={(e) => upd(k, e.target.value)} /></label>
+        ))}
+      </div>
+      <div className="row gap-s center-v">
+        <span className="tiny muted">Quantity</span>
+        <div className="qty">
+          <button type="button" aria-label="Less" onClick={() => upd('qty', Math.max(0.5, +(num(f.qty, 1) - 0.5).toFixed(1)))}>−</button>
+          <span>{num(f.qty, 1)}×</span>
+          <button type="button" aria-label="More" onClick={() => upd('qty', +(num(f.qty, 1) + 0.5).toFixed(1))}>+</button>
+        </div>
+        <b className="tiny grow right">{Math.round(num(f.kcal) * num(f.qty, 1))} kcal</b>
+      </div>
+      <div className="row gap-s">
+        <Button className="grow" disabled={!ok} onClick={() => onSave({ emoji: f.emoji || '🍽️', name: f.name.trim(), serving: f.serving.trim() || '1 serving', kcal: num(f.kcal), p: num(f.p), c: num(f.c), f: num(f.f), fb: num(f.fb), qty: num(f.qty, 1) || 1, confidence: 1 })}>{submitLabel}</Button>
+        <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
 /**
- * The foods found in a photo: rename (tap the name), change the amount, delete,
- * or add a missing food by searching the bundled food list (veg + non-veg for non-veg users).
+ * The foods found in a photo: fix any food fully (name, kcal, macros), change the amount, delete,
+ * or add a missing food — search the bundled list, or add it manually with your own kcal if nothing matches.
  */
 function ItemEditor({ items, diet, onChange }) {
-  const [editing, setEditing] = useState(null);
-  const [draft, setDraft] = useState('');
+  const [editing, setEditing] = useState(null); // index being fully edited
   const [adding, setAdding] = useState(false);
   const [q, setQ] = useState('');
+  const [manual, setManual] = useState(false);
   const foods = foodsForDiet(diet);
-  const hits = q.trim().length >= 2 ? foods.filter((f) => (f.name + ' ' + (f.region || '') + ' ' + f.cat).toLowerCase().includes(q.trim().toLowerCase())).slice(0, 12) : [];
+  const hits = q.trim().length >= 2 ? searchFoods(q, diet, 12) : [];
   const set = (i, patch) => onChange(items.map((it, j) => (j === i ? { ...it, ...patch } : it)));
-  const startEdit = (i) => { tap(); setEditing(i); setDraft(items[i].name); };
-  const finishEdit = () => { if (editing != null && draft.trim()) set(editing, { name: draft.trim() }); setEditing(null); };
-  const match = editing != null && draft.trim().length > 2 ? findFood(draft) : null;
   const remove = (i) => { tap(); onChange(items.filter((_, j) => j !== i)); };
-  const add = (f) => { tap(); onChange([...items, { ...f, id: 'add_' + f.id + '_' + Math.random().toString(36).slice(2, 6), qty: 1, confidence: 1 }]); setQ(''); setAdding(false); };
+  const add = (f) => { tap(); onChange([...items, { ...f, id: 'add_' + (f.id || 'x') + '_' + rid(), qty: f.qty || 1, confidence: 1 }]); setQ(''); setAdding(false); setManual(false); };
+  const closeAdd = () => { setAdding(false); setManual(false); setQ(''); };
   return (
     <div className="items editor">
       <AnimatePresence initial={false}>
         {items.map((it, i) => (
           <motion.div key={it.id || i} layout className="item" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -40, height: 0, padding: 0 }} transition={{ delay: 0.05 * i }}>
-            <span className="emoji">{it.emoji || '🍽️'}</span>
-            <div className="grow">
-              {editing === i ? (
-                <>
-                  <input className="input input-s" autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={finishEdit} onKeyDown={(e) => e.key === 'Enter' && finishEdit()} aria-label="Food name" />
-                  {match && match.name.toLowerCase() !== draft.trim().toLowerCase() && (
-                    <button className="tiny link" onMouseDown={(e) => e.preventDefault()} onClick={() => { set(i, { name: match.name, emoji: match.emoji, serving: match.serving, kcal: match.kcal, p: match.p, c: match.c, f: match.f, fb: match.fb, confidence: 1 }); setEditing(null); }}>
-                      Use “{match.name}” ({match.kcal} kcal) from the food list
-                    </button>
-                  )}
-                </>
-              ) : (
-                <button className="item-name small" onClick={() => startEdit(i)}>{it.name} <span className="tiny muted">✎</span></button>
-              )}
-              <div className="item-sub">
-                <span className="tiny muted grow ellipsis">{it.serving}{it.confidence < 0.6 ? ' · unsure' : ''}</span>
-                <div className="qty">
-                  <button aria-label="Less" onClick={() => set(i, { qty: Math.max(0.5, +((it.qty || 1) - 0.5).toFixed(1)) })}>−</button>
-                  <span>{it.qty || 1}×</span>
-                  <button aria-label="More" onClick={() => set(i, { qty: +((it.qty || 1) + 0.5).toFixed(1) })}>+</button>
-                </div>
-                <b className="tiny item-kcal">{Math.round((it.kcal || 0) * (it.qty || 1))}<small>kcal</small></b>
+            {editing === i ? (
+              <div className="grow">
+                <FoodForm initial={{ emoji: it.emoji, name: it.name, serving: it.serving, kcal: it.kcal, p: it.p, c: it.c, f: it.f, fb: it.fb, qty: it.qty || 1 }}
+                  submitLabel="Save food" onCancel={() => setEditing(null)}
+                  onSave={(v) => { set(i, v); setEditing(null); }} />
               </div>
-            </div>
-            <button className="item-del" aria-label={`Remove ${it.name}`} onClick={() => remove(i)}>✕</button>
+            ) : (
+              <>
+                <span className="emoji">{it.emoji || '🍽️'}</span>
+                <div className="grow">
+                  <button className="item-name small" onClick={() => { tap(); setEditing(i); }}>{it.name} <span className="tiny muted">✎ edit</span></button>
+                  <div className="item-sub">
+                    <span className="tiny muted grow ellipsis">{it.serving}{it.confidence < 0.6 ? ' · unsure' : ''}</span>
+                    <div className="qty">
+                      <button aria-label="Less" onClick={() => set(i, { qty: Math.max(0.5, +((it.qty || 1) - 0.5).toFixed(1)) })}>−</button>
+                      <span>{it.qty || 1}×</span>
+                      <button aria-label="More" onClick={() => set(i, { qty: +((it.qty || 1) + 0.5).toFixed(1) })}>+</button>
+                    </div>
+                    <b className="tiny item-kcal">{Math.round((it.kcal || 0) * (it.qty || 1))}<small>kcal</small></b>
+                  </div>
+                </div>
+                <button className="item-del" aria-label={`Remove ${it.name}`} onClick={() => remove(i)}>✕</button>
+              </>
+            )}
           </motion.div>
         ))}
       </AnimatePresence>
       {!items.length && <div className="tiny muted center-text">No foods left — add one below.</div>}
       {adding ? (
-        <div className="col gap-s">
-          <div className="search"><span>🔎</span><input autoFocus placeholder={`Search ${foods.length} foods${diet === 'nonveg' ? ' (veg + non-veg)' : ''}…`} value={q} onChange={(e) => setQ(e.target.value)} /><button className="tiny muted" onClick={() => { setAdding(false); setQ(''); }}>Cancel</button></div>
-          {hits.map((f) => (
-            <button key={f.id} className="add-hit" onClick={() => add(f)}>
-              <span className="emoji">{f.emoji}</span>
-              <span className="grow small left">{f.name}<span className="tiny muted"> · {f.serving}</span></span>
-              <b className="tiny">{f.kcal} kcal</b><span className="add-plus">＋</span>
-            </button>
-          ))}
-          {q.trim().length >= 2 && !hits.length && <div className="tiny muted">No match. Try another name.</div>}
-        </div>
+        manual ? (
+          <FoodForm initial={{ name: q.trim() }} submitLabel="Add food" onCancel={closeAdd} onSave={add} />
+        ) : (
+          <div className="col gap-s">
+            <div className="search"><span>🔎</span><input autoFocus placeholder={`Search ${foods.length} foods${diet === 'nonveg' ? ' (veg + non-veg)' : ''}…`} value={q} onChange={(e) => setQ(e.target.value)} /><button className="tiny muted" onClick={closeAdd}>Cancel</button></div>
+            {hits.map((f) => (
+              <button key={f.id} className="add-hit" onClick={() => add(f)}>
+                <span className="emoji">{f.emoji}</span>
+                <span className="grow small left">{f.name}<span className="tiny muted"> · {f.serving}</span></span>
+                <b className="tiny">{f.kcal} kcal</b><span className="add-plus">＋</span>
+              </button>
+            ))}
+            {q.trim().length >= 2 && (
+              <button className="add-manual" onClick={() => { tap(); setManual(true); }}>
+                ✏️ Not in the list? Add “{q.trim()}” with your own kcal
+              </button>
+            )}
+          </div>
+        )
       ) : (
         <button className="add-food" onClick={() => { tap(); setAdding(true); }}>＋ Add a food the photo missed</button>
       )}
@@ -307,7 +373,7 @@ function QuickPick({ slot, onDone, onSetup, queued, reason }) {
   const planned = planForDate().meals[slot]?.items || [];
   const plannedIds = new Set(planned.map((i) => i.id));
   const list = q
-    ? [...FOODS.filter((f) => f.name.toLowerCase().includes(q.toLowerCase())).slice(0, 24), ...(packaged.q === q ? packaged.items : [])]
+    ? [...searchFoods(q, diet, 24), ...(packaged.q === q ? packaged.items : [])]
     : [...planned, ...FOODS.filter((f) => !plannedIds.has(f.id) && EXTRA_IDS.includes(f.id)), ...FOODS.filter((f) => !plannedIds.has(f.id) && !EXTRA_IDS.includes(f.id) && CAT_ORDER[slot].includes(f.cat)).sort((x, y) => CAT_ORDER[slot].indexOf(x.cat) - CAT_ORDER[slot].indexOf(y.cat)).slice(0, 36)];
   const findPackaged = async () => {
     tap(); setPackaged({ q, items: [], busy: true, err: '' });

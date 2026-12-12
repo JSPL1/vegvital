@@ -43,7 +43,14 @@ const DEFAULT = {
   days: {},
   weights: [], // {date, kg}
   lastActive: null,
+  seed: null, // per-install random seed, so the "today's habit" rotation differs between users
 };
+
+/** A stable per-install seed, created once, so daily picks (e.g. the habit) vary between users. */
+export function ensureSeed() {
+  if (!state.seed) state = { ...state, seed: Math.random().toString(36).slice(2) + Date.now().toString(36) };
+  return state.seed;
+}
 
 let state = structuredClone(DEFAULT);
 const listeners = new Set();

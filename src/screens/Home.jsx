@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useStore, updateDay, todayKey, emptyDay } from '../lib/store.js';
+import { useStore, updateDay, todayKey, emptyDay, ensureSeed } from '../lib/store.js';
 import { dayTotals, burned, macroGoals, dayScore, fmtH, fmtTime } from '../lib/calc.js';
-import { mealSlots, planForDate, DAILY_RULES, offSlots } from '../data/plan.js';
+import { mealSlots, planForDate, habitForDay, offSlots } from '../data/plan.js';
 import { suggestFoods } from '../lib/suggest.js';
 import { goalOf } from '../lib/goals.js';
 import WatchCard from '../components/WatchCard.jsx';
@@ -34,7 +34,7 @@ export default function Home({ go, openScan, toast }) {
   const workStart = toMin(profile.workStart), workEnd = toMin(profile.workEnd);
   const workMins = Math.max(0, Math.min(nm, workEnd) - workStart);
   const breaksDue = Math.floor(workMins / 75);
-  const rule = DAILY_RULES[now.getDate() % DAILY_RULES.length];
+  const rule = habitForDay(now, ensureSeed());
   const over = left < 0;
   const ideas = suggestFoods(profile, { slot: next?.key, left, protLeft: goals.p - t.p, n: 4 });
 
@@ -72,8 +72,9 @@ export default function Home({ go, openScan, toast }) {
         </motion.button>
       </motion.header>
 
-      {/* HERO: calorie gauge + day score (separate, never overlapping) */}
-      <Card className="hero compact">
+      {/* ENERGY HUB: calorie gauge + day score, with Water / Steps / Sleep / Work in the same bordered box */}
+      <div className="energy-hub">
+      <Card className="hero compact flush">
         <div className="hero-head">
           <div>
             <div className="eyebrow">TODAY’S ENERGY</div>
@@ -100,7 +101,39 @@ export default function Home({ go, openScan, toast }) {
         </div>
       </Card>
 
-      {/* SMARTWATCH right under the energy card */}
+      {/* TILES — Water / Steps / Sleep / Work, inside the energy hub */}
+      <div className="grid2 hub-tiles">
+        <Card className="tile" onClick={() => setSheet('water')} glow="#00D9FF">
+          <div className="tile-head"><span>💧 Water</span><Pill color="#0066FF">{Math.round((day.water || 0) * 0.25 * 10) / 10} L</Pill></div>
+          <div className="water-row">
+            <WaterGlass value={day.water || 0} max={profile.waterGoal} />
+            <div>
+              <div className="big2"><CountUp value={day.water || 0} /><small>/{profile.waterGoal}</small></div>
+              <motion.button className="plus" aria-label="Add a glass of water" whileTap={{ scale: 0.8, rotate: 90 }} onClick={(e) => { e.stopPropagation(); addWater(1); }}>+</motion.button>
+            </div>
+          </div>
+        </Card>
+
+        <StepsTile day={day} profile={profile} go={go} />
+
+        <Card className="tile sleep-tile" onClick={() => setSheet('sleep')} glow="#8570FF">
+          <div className="tile-head"><span>😴 Sleep</span>{day.sleep && <Pill color="#8570FF">auto</Pill>}</div>
+          <MoonScene />
+          <div className="big2">{day.sleep ? fmtH(day.sleep.mins) : '—'}</div>
+          <div className="tiny muted">{day.sleep ? `${fmtTime(day.sleep.start)} → ${fmtTime(day.sleep.end)}` : 'Detected automatically'}</div>
+        </Card>
+
+        <Card className="tile" onClick={() => setSheet('work')} glow="#00D99A">
+          <div className="tile-head"><span>💻 Work</span><Pill color="#00B386">{day.breaks || 0}/{Math.max(breaksDue, 1)} breaks</Pill></div>
+          <div className="big2">{fmtH(workMins)}</div>
+          <div className="tiny muted">{profile.workStart}–{profile.workEnd}</div>
+          <Bar value={workMins} max={workEnd - workStart} colors={['#00D99A', '#00D9FF']} delay={0.3} />
+          <div className="tiny muted" style={{ marginTop: 6 }}>{breaksDue > (day.breaks || 0) ? '⚠️ Time to stand & stretch' : '✅ Posture on track'}</div>
+        </Card>
+      </div>
+      </div>
+
+      {/* SMARTWATCH right under the energy hub */}
       <WatchCard compact />
 
       {/* MACROS: glass tubes */}
@@ -137,37 +170,6 @@ export default function Home({ go, openScan, toast }) {
           </div>
         </Card>
       )}
-
-      {/* TILES */}
-      <div className="grid2">
-        <Card className="tile" onClick={() => setSheet('water')} glow="#00D9FF">
-          <div className="tile-head"><span>💧 Water</span><Pill color="#0066FF">{Math.round((day.water || 0) * 0.25 * 10) / 10} L</Pill></div>
-          <div className="water-row">
-            <WaterGlass value={day.water || 0} max={profile.waterGoal} />
-            <div>
-              <div className="big2"><CountUp value={day.water || 0} /><small>/{profile.waterGoal}</small></div>
-              <motion.button className="plus" aria-label="Add a glass of water" whileTap={{ scale: 0.8, rotate: 90 }} onClick={(e) => { e.stopPropagation(); addWater(1); }}>+</motion.button>
-            </div>
-          </div>
-        </Card>
-
-        <StepsTile day={day} profile={profile} go={go} />
-
-        <Card className="tile sleep-tile" onClick={() => setSheet('sleep')} glow="#8570FF">
-          <div className="tile-head"><span>😴 Sleep</span>{day.sleep && <Pill color="#8570FF">auto</Pill>}</div>
-          <MoonScene />
-          <div className="big2">{day.sleep ? fmtH(day.sleep.mins) : '—'}</div>
-          <div className="tiny muted">{day.sleep ? `${fmtTime(day.sleep.start)} → ${fmtTime(day.sleep.end)}` : 'Detected automatically'}</div>
-        </Card>
-
-        <Card className="tile" onClick={() => setSheet('work')} glow="#00D99A">
-          <div className="tile-head"><span>💻 Work</span><Pill color="#00B386">{day.breaks || 0}/{Math.max(breaksDue, 1)} breaks</Pill></div>
-          <div className="big2">{fmtH(workMins)}</div>
-          <div className="tiny muted">{profile.workStart}–{profile.workEnd}</div>
-          <Bar value={workMins} max={workEnd - workStart} colors={['#00D99A', '#00D9FF']} delay={0.3} />
-          <div className="tiny muted" style={{ marginTop: 6 }}>{breaksDue > (day.breaks || 0) ? '⚠️ Time to stand & stretch' : '✅ Posture on track'}</div>
-        </Card>
-      </div>
 
       <PhotoDiary toast={toast} />
 
@@ -256,7 +258,7 @@ function MealsCard({ day, plan, next, nm, go, openScan, ateAsPlanned, off, offAl
         </div>
       )}
       <div className="meal-list">
-        {rows.map(({ s, logged, skipped, always, items, kcal }, i) => (
+        {rows.filter((r) => !r.always).map(({ s, logged, skipped, always, items, kcal }, i) => (
           <motion.div key={s.key} className={`meal-row ${logged ? 'done' : ''} ${skipped ? 'skipped' : ''} ${next?.key === s.key ? 'is-next' : ''}`} style={{ '--c': s.color }}
             initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.2 + i * 0.04 }}>
             <div className="meal-tile">{s.icon}</div>
@@ -268,9 +270,11 @@ function MealsCard({ day, plan, next, nm, go, openScan, ateAsPlanned, off, offAl
             <div className="meal-state">{logged ? (logged.source === 'photo' ? '📸' : logged.pendingId ? '⏳' : '✓') : ''}</div>
             {skipped
               ? (!always && <button type="button" className="row-act" onClick={() => unskipMeal(s.key)}>Undo</button>)
-              : (!logged || logged.source === 'plan' || logged.source === 'plan-auto') && (
-                <button type="button" className="row-act" onClick={() => skipMeal(s.key)} aria-label={`Skip ${s.label} today`}>{logged ? 'Didn’t eat' : 'Skip'}</button>
-              )}
+              : logged
+                ? ((logged.source === 'plan' || logged.source === 'plan-auto')
+                  ? <button type="button" className="row-act" onClick={() => skipMeal(s.key)} aria-label={`Didn’t eat ${s.label}`}>Didn’t eat</button>
+                  : <button type="button" className="row-act" onClick={() => openScan(s.key, true)} aria-label={`Add a photo to ${s.label}`}>➕ Photo</button>)
+                : <button type="button" className="row-act" onClick={() => skipMeal(s.key)} aria-label={`Skip ${s.label} today`}>Skip</button>}
           </motion.div>
         ))}
       </div>

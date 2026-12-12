@@ -112,28 +112,27 @@ function Plan({ openScan }) {
         </div>
         <div className="tiny muted">Picked for your goal, BMI ({(profile.weightKg / (profile.heightCm / 100) ** 2).toFixed(1)}) and {profile.diet === 'nonveg' ? 'non-veg' : 'vegetarian'} diet. Portions in the plan are sized for {profile.targetKcal} kcal.</div>
       </Card>
-      {mealSlots(profile).map((s) => {
+      {mealSlots(profile).filter((s) => !offAll.includes(s.key)).map((s) => {
         const m = plan.meals[s.key];
         const logged = isToday && day.meals[s.key];
         const shown = logged ? logged.items : m.items;
         const tot = sumNutrition(shown);
-        const always = offAll.includes(s.key);
-        if (!logged && (always || (isToday && day.skip?.[s.key]))) {
+        if (!logged && isToday && day.skip?.[s.key]) {
           return (
-            <Card key={s.key} className="meal meal-off">
+            <Card key={s.key} className="meal meal-off compact">
               <div className="meal-head">
                 <div className="meal-tile" style={{ '--c': s.color }}>{s.icon}</div>
                 <div className="grow">
-                  <div className="b">{s.label}</div>
-                  <div className="tiny muted">{always ? 'Off every day' : 'Skipped today'} · its calories are in your other meals</div>
+                  <div className="b small">{s.label}</div>
+                  <div className="tiny muted">Skipped today · calories moved to other meals</div>
                 </div>
-                <Button variant="ghost" onClick={() => (always ? offEveryDay(s.key, false) : skipToday(s.key, false))}>{always ? 'Turn on' : 'Undo'}</Button>
+                <Button variant="ghost" onClick={() => skipToday(s.key, false)}>Undo</Button>
               </div>
             </Card>
           );
         }
         return (
-          <Card key={s.key} className={`meal ${logged ? 'eaten' : ''}`} glow={s.color}>
+          <Card key={s.key} className={`meal compact ${logged ? 'eaten' : ''}`} glow={s.color}>
             <div className="meal-head">
               <div className="meal-tile" style={{ "--c": s.color }}>{s.icon}</div>
               <div className="grow">
@@ -154,11 +153,16 @@ function Plan({ openScan }) {
             {isToday && (
               <div className="row gap">
                 {logged ? (
-                  <Button variant="ghost" onClick={() => markEaten(s.key, false)}>↺ Undo</Button>
+                  <>
+                    <Button variant="ghost" onClick={() => markEaten(s.key, false)}>↺ Undo</Button>
+                    <Button variant="ghost" onClick={() => openScan(s.key, true)}>➕ Add photo</Button>
+                  </>
                 ) : (
-                  <Button onClick={() => markEaten(s.key, true)}>✓ Ate as planned</Button>
+                  <>
+                    <Button onClick={() => markEaten(s.key, true)}>✓ Ate as planned</Button>
+                    <Button variant="ghost" onClick={() => openScan(s.key)}>📸 Different</Button>
+                  </>
                 )}
-                <Button variant="ghost" onClick={() => openScan(s.key)}>📸 Different</Button>
               </div>
             )}
             <div className="meal-off-links">
@@ -168,6 +172,18 @@ function Plan({ openScan }) {
           </Card>
         );
       })}
+      {offAll.length > 0 && (
+        <Card className="off-meals">
+          <div className="tiny muted" style={{ marginBottom: 6 }}>TURNED-OFF MEALS · their calories are shared across your other meals</div>
+          <div className="off-chips">
+            {mealSlots(profile).filter((s) => offAll.includes(s.key)).map((s) => (
+              <button key={s.key} type="button" className="off-chip" onClick={() => offEveryDay(s.key, false)}>
+                <span>{s.icon} {s.label}</span><b className="tiny">Turn on</b>
+              </button>
+            ))}
+          </div>
+        </Card>
+      )}
       <Card>
         <h3>Daily guidelines</h3>
         <ul className="list small">{DAILY_RULES.map((r) => <li key={r.text}>{r.icon} {r.text}</li>)}</ul>

@@ -817,3 +817,47 @@ select.input option { background: var(--bg2); color: var(--text); }
 .lite .night-chart::before { display: none; }
 
 @media (prefers-reduced-motion: reduce) { .night-chart::before { display: none; } .blk, .night-metric, .mline { filter: none; transition: none; } }
+
+/* ---------- energy hub: calorie gauge + Water/Steps/Sleep/Work in one bordered box (task 1) */
+.energy-hub {
+  border-radius: 26px;
+  padding: 12px;
+  margin-bottom: 14px;
+  border: 1.6px solid transparent;
+  background:
+    var(--surface) padding-box,
+    linear-gradient(135deg, #00D9FF, #8570FF 45%, #FF4081) border-box;
+  box-shadow: var(--raise);
+}
+.energy-hub .hero.flush { background: none; border: 0; box-shadow: none; margin: 0 0 10px; padding: 0; }
+.energy-hub .hub-tiles { margin: 0; gap: 10px; }
+.energy-hub .hub-tiles .tile { min-height: 150px; }
+
+/* ---------- scan: meal chips overlaid on the photo, semi-transparent (tasks 2, 3) */
+.slot-overlay { position: absolute; top: 0; left: 0; right: 0; z-index: 3; display: flex; align-items: center; gap: 8px; padding: 8px 8px 20px; background: linear-gradient(to bottom, rgba(5,9,16,.72), rgba(5,9,16,.28) 60%, transparent); }
+.slot-overlay .slot-scroll { flex: 1; margin: 0; padding: 2px; }
+.slot-overlay .chipbtn { background: rgba(10,16,28,.52); color: #eaf1ff; border: 1px solid rgba(255,255,255,.2); backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); white-space: nowrap; }
+.slot-overlay .chipbtn.on { background: color-mix(in srgb, var(--accent) 70%, rgba(10,16,28,.4)); border-color: transparent; color: #04121a; font-weight: 700; }
+.scan-close { flex-shrink: 0; background: rgba(10,16,28,.55); color: #fff; border: 1px solid rgba(255,255,255,.2); backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); }
+.scan-photo { min-height: 200px; }
+
+/* ---------- edit / add a food fully (tasks 5, 6) */
+.food-form { background: var(--surface-2); border: 1px solid var(--card-b); border-radius: 16px; padding: 10px; box-shadow: var(--inset); }
+.emoji-in { width: 46px; text-align: center; font-size: 18px; }
+.macro-inputs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.macro-inputs .mi { display: flex; flex-direction: column; gap: 2px; align-items: center; }
+.macro-inputs .mi input { width: 100%; text-align: center; padding: 6px 2px; }
+.gap-s { gap: 8px; }
+.add-manual { width: 100%; padding: 10px; border-radius: 14px; border: 1.5px dashed var(--lit-edge); color: var(--accent); font-weight: 600; font-size: 13px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+
+/* ---------- compact meal cards + turned-off meals at the bottom (task 8) */
+.meal.compact { padding: 12px; }
+.meal.compact .meal-head { margin-bottom: 6px; }
+.meal.compact .items { gap: 2px; }
+.meal.compact .items .item { padding: 5px 0; }
+.meal.compact .items .item .tiny.muted { font-size: 10.5px; }
+.meal.compact .meal-tile { width: 38px; height: 38px; font-size: 18px; }
+.meal.meal-off.compact { padding: 10px 12px; opacity: .85; }
+.off-meals .off-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.off-chip { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 14px; background: var(--surface-2); border: 1px dashed var(--card-b); box-shadow: var(--inset); color: var(--muted); }
+.off-chip b { color: var(--accent2); }

@@ -2,6 +2,18 @@
 // Newest first. Edit the first entry with every release.
 export const WHATS_NEW = [
   {
+    title: 'A cleaner Today, smarter food logging',
+    items: [
+      '🏠 Today: your calories, Water, Steps, Sleep and Work now sit together in one energy box.',
+      '🔎 Food search that always finds it: better matching, common items like pickle, papad and chutney added, and if something isn’t listed you can add it with your own name, kcal and portion.',
+      '✏️ Fix a wrong scan fully — edit a food’s name, kcal and protein/carbs/fat/fibre, and the totals update.',
+      '➕ Add more than one photo to a meal — snap your dosa, then add the vada and idli to the same meal.',
+      '🍽️ When logging a photo, pick the meal right on the picture; meals you’ve turned off no longer show up.',
+      '🗂️ Meal plan is tidier: smaller meal cards, and meals you don’t have are tucked into a “turned-off” row at the bottom.',
+      '💡 Today’s habit now changes every day and differs from person to person.',
+    ],
+  },
+  {
     title: 'Your band’s SpO₂, stress and HRV in VegVital',
     items: [
       '🌙 Da Halo bands: when Da Halo syncs while VegVital is connected, VegVital now keeps the band’s history too: your night’s sleep stages (light, deep, REM, awake) and the heart rate, HRV, SpO₂ and stress the band recorded through the day and night.',

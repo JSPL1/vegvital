@@ -77,7 +77,7 @@ function App() {
 
   const go = (t, arg) => {
     tap();
-    if (t === 'scan') return setScan({ slot: arg });
+    if (t === 'scan') return setScan(arg && typeof arg === 'object' ? arg : { slot: arg });
     if (t === 'move' && arg) setMoveStart(arg);
     setPrev(tab); setTab(t);
   };
@@ -90,8 +90,8 @@ function App() {
       <Toast msg={toast} />
       <AnimatePresence mode="wait">
         <motion.main key={tab} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.22 }}>
-          {tab === 'home' && <Home go={go} openScan={(slot) => go('scan', slot)} toast={setToast} />}
-          {tab === 'food' && <Food openScan={(slot) => go('scan', slot)} />}
+          {tab === 'home' && <Home go={go} openScan={(slot, add) => go('scan', { slot, add })} toast={setToast} />}
+          {tab === 'food' && <Food openScan={(slot, add) => go('scan', { slot, add })} />}
           {tab === 'move' && <Move startId={moveStart} clearStart={() => setMoveStart(null)} />}
           {tab === 'insights' && <Insights go={go} />}
           {tab === 'history' && <History toast={setToast} />}
@@ -112,7 +112,7 @@ function App() {
 
       <AnimatePresence>
         {scan && (
-          <Scan initialSlot={scan.slot} go={go} onClose={(saved) => {
+          <Scan initialSlot={scan.slot} addMode={scan.add} go={go} onClose={(saved) => {
             setScan(null);
             if (saved) { setToast('✅ Meal logged from photo'); setParty(true); setTimeout(() => setParty(false), 3000); }
           }} />

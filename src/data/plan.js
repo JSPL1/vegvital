@@ -175,4 +175,30 @@ export const DAILY_RULES = [
   { icon: '🚶', text: '150 min moderate activity / week + strength 2×/week' },
   { icon: '😴', text: '7–9 hours sleep, consistent timings, less screen before bed' },
   { icon: '🧘', text: 'Breathing, yoga or meditation for stress' },
+  { icon: '🥗', text: 'Fill half your plate with vegetables or salad' },
+  { icon: '🍚', text: 'Swap a little white rice for dal, veg or salad' },
+  { icon: '🥛', text: 'Add one protein at every meal — curd, dal, paneer or sprouts' },
+  { icon: '🍋', text: 'Start the day with warm water and lemon or jeera water' },
+  { icon: '🪥', text: 'Close the kitchen after dinner — no late-night snacking' },
+  { icon: '🥜', text: 'Keep a desk snack of makhana, roasted chana or fruit — not biscuits' },
+  { icon: '🍽️', text: 'Eat slowly and without a screen — stop at 80% full' },
+  { icon: '🚶‍♂️', text: 'Take a 10-minute walk after your biggest meal' },
+  { icon: '🧂', text: 'Go easy on salt and pickles today' },
+  { icon: '🍵', text: 'Keep tea/coffee to 2 cups, and without sugar' },
+  { icon: '🌅', text: 'Get 10 minutes of morning sunlight' },
+  { icon: '🥤', text: 'Finish eating 2–3 hours before bed' },
+  { icon: '🍊', text: 'Have a whole fruit instead of juice' },
 ];
+
+/** djb2-style hash of a string → unsigned 32-bit int. */
+function hashStr(s) {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  return h >>> 0;
+}
+
+/** Today's habit for this user: changes each day and differs between users (seeded per install). */
+export function habitForDay(date = new Date(), seed = '') {
+  const dayKey = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+  return DAILY_RULES[hashStr(String(seed) + '|' + dayKey) % DAILY_RULES.length];
+}
