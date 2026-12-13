@@ -2,6 +2,14 @@
 // Newest first. Edit the first entry with every release.
 export const WHATS_NEW = [
   {
+    title: 'A livelier, one-screen Today',
+    items: [
+      '✨ A new opening animation every time you open the app — 30 styles, picked at random — then your cards open one by one.',
+      '💧 The Water tile has a little glass that fills up as you drink; Steps, Sleep and Work tiles move too.',
+      '📐 Today fits your calories, water, steps, sleep, work and your band on one screen, and text stays inside its boxes even with large system fonts.',
+    ],
+  },
+  {
     title: 'A cleaner Today, smarter food logging',
     items: [
       '🏠 Today: your calories, Water, Steps, Sleep and Work now sit together in one energy box.',

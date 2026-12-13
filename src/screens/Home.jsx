@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { motion } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useStore, updateDay, todayKey, emptyDay, ensureSeed } from '../lib/store.js';
 import { dayTotals, burned, macroGoals, dayScore, fmtH, fmtTime } from '../lib/calc.js';
 import { mealSlots, planForDate, habitForDay, offSlots } from '../data/plan.js';
@@ -98,19 +98,21 @@ export default function Home({ go, openScan, toast }) {
           </div>
         </div>
         <div className="eh-tiles">
-          <MiniTile icon="💧" label="Water" value={day.water || 0} unit={`/${profile.waterGoal}`} sub={`${Math.round((day.water || 0) * 0.25 * 10) / 10} L`}
+          <MiniTile index={0} icon={<MiniGlass value={day.water || 0} max={profile.waterGoal} />} label="Water"
+            value={<CountUp value={day.water || 0} duration={0.6} />} ariaValue={day.water || 0} unit={`/${profile.waterGoal}`}
+            sub={`${Math.round((day.water || 0) * 0.25 * 10) / 10} L`}
             pct={(day.water || 0) / profile.waterGoal} colors={['#00D9FF', '#0066FF']} onClick={() => setSheet('water')}
-            corner={<motion.button type="button" className="mt-plus" aria-label="Add a glass of water" whileTap={{ scale: 0.8, rotate: 90 }} onClick={(e) => { e.stopPropagation(); addWater(1); }}>+</motion.button>} />
-          <MiniTile icon={<StepsIcon />} label="Steps" value={(day.steps || 0).toLocaleString()} unit=""
+            corner={<motion.button type="button" className="mt-plus" aria-label="Add a glass of water" whileTap={{ scale: 0.75, rotate: 90 }} onClick={(e) => { e.stopPropagation(); addWater(1); }}>+</motion.button>} />
+          <MiniTile index={1} icon={<StepsIcon />} label="Steps" value={<CountUp value={day.steps || 0} />} ariaValue={(day.steps || 0).toLocaleString()} unit=""
             sub={(day.steps || 0) >= profile.stepGoal && profile.stepGoal > 0
               ? 'Goal 🎉'
               : `${Math.round(((day.steps || 0) / (profile.stepGoal || 1)) * 100)}% of ${(profile.stepGoal / 1000).toFixed(profile.stepGoal % 1000 ? 1 : 0)}k`}
             segments={{ n: Math.max(1, Math.min(12, Math.round((profile.stepGoal || 1000) / 1000))), filled: (day.steps || 0) / 1000 }}
             pct={(day.steps || 0) / (profile.stepGoal || 1)} colors={['#FF4081', '#8570FF']} onClick={() => go('move')} />
-          <MiniTile icon={<MoonIcon />} label="Sleep" value={day.sleep ? fmtH(day.sleep.mins) : '—'} unit=""
+          <MiniTile index={2} icon={<MoonIcon />} label="Sleep" value={day.sleep ? fmtH(day.sleep.mins) : '—'} unit=""
             sub={day.sleep ? `⏰ ${fmtTime(day.sleep.end)}` : 'auto'}
             pct={day.sleep ? day.sleep.mins / ((profile.sleepGoalH || 8) * 60) : 0} colors={['#8570FF', '#B3A6FF']} onClick={() => setSheet('sleep')} />
-          <MiniTile icon="💻" label="Work" value={fmtH(workMins)} unit=""
+          <MiniTile index={3} icon={<LaptopIcon />} label="Work" value={fmtH(workMins)} unit=""
             sub={`${day.breaks || 0}/${Math.max(breaksDue, 1)} breaks`} warn={breaksDue > (day.breaks || 0)}
             pct={workMins / Math.max(1, workEnd - workStart)} colors={['#00D99A', '#00D9FF']} onClick={() => setSheet('work')} />
         </div>
@@ -266,35 +268,66 @@ function MealsCard({ day, plan, next, nm, go, openScan, ateAsPlanned, off, offAl
   );
 }
 
-/** One compact stat tile in the energy hub: icon + label, value, a short line, and a thin progress bar. */
-/** A crisp crescent moon (vector) for the Sleep tile. */
+/** A small glass for the Water tile: the water level rises (with a bubble) each time a glass is added. */
+function MiniGlass({ value, max }) {
+  const pct = Math.min(1, (value || 0) / Math.max(1, max || 1));
+  const prev = useRef(value);
+  const [splash, setSplash] = useState(0);
+  useEffect(() => { if (value > prev.current) setSplash((s) => s + 1); prev.current = value; }, [value]);
+  const surface = 21 - pct * 17; // water surface (y) inside the glass, which spans y 4–21
+  return (
+    <svg className="mt-svg mt-glass" viewBox="0 0 16 24" width="12" height="18" aria-hidden="true">
+      <defs>
+        <clipPath id="mtg-clip"><path d="M2.2 2.5 L13.8 2.5 L12.5 21.8 L3.5 21.8 Z" /></clipPath>
+        <linearGradient id="mtg-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#6BEBFF" /><stop offset="1" stopColor="#0066FF" /></linearGradient>
+      </defs>
+      <g clipPath="url(#mtg-clip)">
+        <motion.g initial={{ y: 22 }} animate={{ y: surface }} transition={{ type: 'spring', stiffness: 70, damping: 12 }}>
+          <path className="mtg-wave" d="M-16 0 Q -12 -1.8 -8 0 T 0 0 T 8 0 T 16 0 T 24 0 T 32 0 V 30 H -16 Z" fill="url(#mtg-w)" />
+        </motion.g>
+        <AnimatePresence>
+          {splash > 0 && (
+            <motion.circle key={splash} cx="8" r="1.1" fill="#d6fbff" initial={{ cy: 21, opacity: 1 }} animate={{ cy: surface - 3, opacity: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.9, ease: 'easeOut' }} />
+          )}
+        </AnimatePresence>
+      </g>
+      <path d="M2.2 2.5 L13.8 2.5 L12.5 21.8 L3.5 21.8 Z" fill="rgba(160,220,255,.08)" stroke="rgba(255,255,255,.8)" strokeWidth="1.2" strokeLinejoin="round" />
+      <path d="M4 5 L4.9 19" stroke="rgba(255,255,255,.45)" strokeWidth="1" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** A crisp crescent moon that rocks gently, with twinkling stars (Sleep tile). */
 function MoonIcon() {
   return (
-    <svg className="mt-svg" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+    <svg className="mt-svg mt-moon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
       <defs>
         <linearGradient id="mt-moon-g" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#FFF1C2" /><stop offset="1" stopColor="#FFB340" />
         </linearGradient>
       </defs>
-      <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="url(#mt-moon-g)" />
-      <circle cx="18.6" cy="4.6" r="1.1" fill="#fff" opacity=".9" />
-      <circle cx="21.2" cy="8.2" r=".6" fill="#fff" opacity=".7" />
+      <path className="moon-body" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="url(#mt-moon-g)" />
+      <circle className="tw tw1" cx="18.6" cy="4.6" r="1.1" fill="#fff" />
+      <circle className="tw tw2" cx="21.2" cy="8.2" r=".7" fill="#fff" />
+      <circle className="tw tw3" cx="14.5" cy="2.2" r=".55" fill="#fff" />
     </svg>
   );
 }
 
-/** Two footprints for the Steps tile. */
+/** Two footprints that take turns stepping (Steps tile). */
 function StepsIcon() {
   return (
-    <svg className="mt-svg" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+    <svg className="mt-svg mt-steps" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
       <defs>
         <linearGradient id="mt-step-g" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#FF7AA8" /><stop offset="1" stopColor="#8570FF" />
         </linearGradient>
       </defs>
-      <g fill="url(#mt-step-g)">
+      <g className="fp fp-l" fill="url(#mt-step-g)">
         <ellipse cx="8" cy="9" rx="3.2" ry="5" transform="rotate(-12 8 9)" />
         <ellipse cx="7.2" cy="17.6" rx="2.2" ry="2" />
+      </g>
+      <g className="fp fp-r" fill="url(#mt-step-g)">
         <ellipse cx="16" cy="6.5" rx="3.2" ry="5" transform="rotate(12 16 6.5)" />
         <ellipse cx="16.8" cy="15.1" rx="2.2" ry="2" />
       </g>
@@ -302,12 +335,34 @@ function StepsIcon() {
   );
 }
 
-function MiniTile({ icon, label, value, unit, sub, pct = 0, colors, onClick, corner, warn, segments }) {
+/** A laptop whose screen "types" (Work tile). */
+function LaptopIcon() {
+  return (
+    <svg className="mt-svg mt-laptop" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+      <defs>
+        <linearGradient id="mt-lap-g" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#5CF2C0" /><stop offset="1" stopColor="#00B3D6" />
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4.5" width="16" height="11" rx="1.6" fill="rgba(92,242,192,.08)" stroke="url(#mt-lap-g)" strokeWidth="1.8" />
+      <path d="M2 18.6h20" stroke="url(#mt-lap-g)" strokeWidth="2.2" strokeLinecap="round" />
+      <rect className="lap-l lap-l1" x="7" y="7.6" width="7" height="1.5" rx=".75" fill="#7CF5CF" />
+      <rect className="lap-l lap-l2" x="7" y="10.4" width="10" height="1.5" rx=".75" fill="#7CF5CF" opacity=".7" />
+      <rect className="lap-cur" x="15.2" y="7.6" width="1.2" height="1.5" fill="#fff" />
+    </svg>
+  );
+}
+
+/** One compact stat tile in the energy hub: icon + label, value, a short line, and a thin progress bar. */
+function MiniTile({ icon, label, value, ariaValue, unit, sub, pct = 0, colors, onClick, corner, warn, segments, index = 0 }) {
   const w = `${Math.round(Math.min(1, Math.max(0, pct)) * 100)}%`;
   return (
     <motion.div role="button" tabIndex={0} className={`mini-tile ${warn ? 'warn' : ''}`} onClick={onClick}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.(); } }}
-      whileTap={{ scale: 0.96 }} style={{ '--c1': colors[0], '--c2': colors[1] }} aria-label={`${label}: ${value}${unit || ''}, ${sub}`}>
+      initial={{ opacity: 0, y: 12, scale: 0.92 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ type: 'spring', stiffness: 320, damping: 22, delay: 0.15 + index * 0.07 }}
+      whileTap={{ scale: 0.95 }} style={{ '--c1': colors[0], '--c2': colors[1] }}
+      aria-label={`${label}: ${ariaValue ?? value}${unit || ''}, ${sub}`}>
       <span className="mt-head"><span className="mt-ico">{icon}</span><span className="mt-label">{label}</span></span>
       <span className="mt-val">{value}{unit ? <small>{unit}</small> : null}{corner}</span>
       <span className="mt-sub">{sub}</span>
@@ -316,11 +371,11 @@ function MiniTile({ icon, label, value, unit, sub, pct = 0, colors, onClick, cor
         <span className="mt-segs" style={{ gridTemplateColumns: `repeat(${segments.n}, 1fr)` }}>
           {Array.from({ length: segments.n }, (_, i) => (
             <span key={i}><motion.i initial={{ width: 0 }} animate={{ width: `${Math.round(Math.min(1, Math.max(0, segments.filled - i)) * 100)}%` }}
-              transition={{ duration: 0.35, delay: 0.2 + i * 0.06, ease: 'easeOut' }} /></span>
+              transition={{ duration: 0.35, delay: 0.35 + i * 0.07, ease: 'easeOut' }} /></span>
           ))}
         </span>
       ) : (
-        <span className="mt-bar"><motion.i initial={{ width: 0 }} animate={{ width: w }} transition={{ duration: 0.8, delay: 0.2, ease: [0.22, 1, 0.36, 1] }} /></span>
+        <span className="mt-bar"><motion.i initial={{ width: 0 }} animate={{ width: w }} transition={{ duration: 0.9, delay: 0.35 + index * 0.07, ease: [0.22, 1, 0.36, 1] }} /></span>
       )}
     </motion.div>
   );

@@ -19,12 +19,20 @@ import Settings, { Onboarding } from './screens/Settings.jsx';
 import DietPrompt from './components/DietPrompt.jsx';
 import UpdatePrompt from './components/UpdatePrompt.jsx';
 import WhatsNew from './components/WhatsNew.jsx';
+import Splash from './components/Splash.jsx';
 import { NAV_ICONS, SunMoon } from './components/NavIcons.jsx';
 import { Toast, Shutter, tap, PRESS, RECOVER } from './components/ui.jsx';
 
 // Three items each side of the centred camera shutter.
 const LEFT = [['home', 'Today'], ['food', 'Food'], ['history', 'History']];
 const RIGHT = [['move', 'Move'], ['insights', 'Stats']];
+// tab order, so screens slide in the direction you move
+const ORDER = ['home', 'food', 'history', 'move', 'insights', 'settings'];
+const PAGE = {
+  enter: (d) => ({ opacity: 0, x: d * 34, scale: 0.985 }),
+  center: { opacity: 1, x: 0, scale: 1, transition: { type: 'spring', stiffness: 320, damping: 32 } },
+  exit: (d) => ({ opacity: 0, x: d * -34, scale: 0.985, transition: { duration: 0.15, ease: 'easeIn' } }),
+};
 
 // Login first; after that the app works as before, with data saved to the user's account.
 export default function Root() {
@@ -40,10 +48,23 @@ export default function Root() {
   }, []);
   const lite = useStore((s) => liteMode(s.profile));
   useEffect(() => { document.documentElement.classList.toggle('lite', lite); }, [lite]);
+  // opening animation: play | reveal (app mounts under the opening box) | done
+  const [splash, setSplash] = useState('play');
+  const revealApp = () => {
+    setSplash((p) => (p === 'play' ? 'reveal' : p));
+    // the cards "open" one by one for a moment after the splash
+    document.documentElement.classList.add('intro');
+    setTimeout(() => document.documentElement.classList.remove('intro'), 1600);
+  };
   let body = null;
   if (phase === 'login') body = <Login onDone={async () => { try { await pullFromServer(); } catch { /* offline */ } startSync(); setPhase('app'); }} />;
   if (phase === 'app') body = <App />;
-  return <MotionConfig reducedMotion={lite ? 'always' : 'user'}>{body}</MotionConfig>;
+  return (
+    <MotionConfig reducedMotion={lite ? 'always' : 'user'}>
+      {splash !== 'play' && body}
+      {splash !== 'done' && <Splash lite={lite} onReveal={revealApp} onDone={() => setSplash('done')} />}
+    </MotionConfig>
+  );
 }
 
 function NavTab({ k, label, tab, go }) {
@@ -66,6 +87,7 @@ function App() {
   // #tab=food etc. opens a tab directly (used for store screenshots and links)
   const [tab, setTab] = useState(() => (location.hash.match(/tab=(\w+)/) || [])[1] || 'home');
   const [prev, setPrev] = useState('home');
+  const [dir, setDir] = useState(1);
   const [scan, setScan] = useState(null); // null | {slot}
   const [moveStart, setMoveStart] = useState(null);
   const [toast, setToast] = useState('');
@@ -79,6 +101,7 @@ function App() {
     tap();
     if (t === 'scan') return setScan(arg && typeof arg === 'object' ? arg : { slot: arg });
     if (t === 'move' && arg) setMoveStart(arg);
+    setDir(ORDER.indexOf(t) >= ORDER.indexOf(tab) ? 1 : -1);
     setPrev(tab); setTab(t);
   };
 
@@ -88,8 +111,8 @@ function App() {
     <div className="app">
       <div className="bg"><div className="blob b1" /><div className="blob b2" /><div className="blob b3" /><div className="grid-bg" /></div>
       <Toast msg={toast} />
-      <AnimatePresence mode="wait">
-        <motion.main key={tab} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.22 }}>
+      <AnimatePresence mode="wait" custom={dir}>
+        <motion.main key={tab} custom={dir} variants={PAGE} initial="enter" animate="center" exit="exit">
           {tab === 'home' && <Home go={go} openScan={(slot, add) => go('scan', { slot, add })} toast={setToast} />}
           {tab === 'food' && <Food openScan={(slot, add) => go('scan', { slot, add })} />}
           {tab === 'move' && <Move startId={moveStart} clearStart={() => setMoveStart(null)} />}
