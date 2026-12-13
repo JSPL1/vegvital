@@ -101,10 +101,13 @@ export default function Home({ go, openScan, toast }) {
           <MiniTile icon="💧" label="Water" value={day.water || 0} unit={`/${profile.waterGoal}`} sub={`${Math.round((day.water || 0) * 0.25 * 10) / 10} L`}
             pct={(day.water || 0) / profile.waterGoal} colors={['#00D9FF', '#0066FF']} onClick={() => setSheet('water')}
             corner={<motion.button type="button" className="mt-plus" aria-label="Add a glass of water" whileTap={{ scale: 0.8, rotate: 90 }} onClick={(e) => { e.stopPropagation(); addWater(1); }}>+</motion.button>} />
-          <MiniTile icon="👟" label="Steps" value={(day.steps || 0).toLocaleString()} unit=""
-            sub={`/${(profile.stepGoal / 1000).toFixed(profile.stepGoal % 1000 ? 1 : 0)}k${(day.steps || 0) >= profile.stepGoal && profile.stepGoal > 0 ? ' 🎉' : ''}`}
+          <MiniTile icon={<StepsIcon />} label="Steps" value={(day.steps || 0).toLocaleString()} unit=""
+            sub={(day.steps || 0) >= profile.stepGoal && profile.stepGoal > 0
+              ? 'Goal 🎉'
+              : `${Math.round(((day.steps || 0) / (profile.stepGoal || 1)) * 100)}% of ${(profile.stepGoal / 1000).toFixed(profile.stepGoal % 1000 ? 1 : 0)}k`}
+            segments={{ n: Math.max(1, Math.min(12, Math.round((profile.stepGoal || 1000) / 1000))), filled: (day.steps || 0) / 1000 }}
             pct={(day.steps || 0) / (profile.stepGoal || 1)} colors={['#FF4081', '#8570FF']} onClick={() => go('move')} />
-          <MiniTile icon="😴" label="Sleep" value={day.sleep ? fmtH(day.sleep.mins) : '—'} unit=""
+          <MiniTile icon={<MoonIcon />} label="Sleep" value={day.sleep ? fmtH(day.sleep.mins) : '—'} unit=""
             sub={day.sleep ? `⏰ ${fmtTime(day.sleep.end)}` : 'auto'}
             pct={day.sleep ? day.sleep.mins / ((profile.sleepGoalH || 8) * 60) : 0} colors={['#8570FF', '#B3A6FF']} onClick={() => setSheet('sleep')} />
           <MiniTile icon="💻" label="Work" value={fmtH(workMins)} unit=""
@@ -264,7 +267,42 @@ function MealsCard({ day, plan, next, nm, go, openScan, ateAsPlanned, off, offAl
 }
 
 /** One compact stat tile in the energy hub: icon + label, value, a short line, and a thin progress bar. */
-function MiniTile({ icon, label, value, unit, sub, pct = 0, colors, onClick, corner, warn }) {
+/** A crisp crescent moon (vector) for the Sleep tile. */
+function MoonIcon() {
+  return (
+    <svg className="mt-svg" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+      <defs>
+        <linearGradient id="mt-moon-g" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#FFF1C2" /><stop offset="1" stopColor="#FFB340" />
+        </linearGradient>
+      </defs>
+      <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="url(#mt-moon-g)" />
+      <circle cx="18.6" cy="4.6" r="1.1" fill="#fff" opacity=".9" />
+      <circle cx="21.2" cy="8.2" r=".6" fill="#fff" opacity=".7" />
+    </svg>
+  );
+}
+
+/** Two footprints for the Steps tile. */
+function StepsIcon() {
+  return (
+    <svg className="mt-svg" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+      <defs>
+        <linearGradient id="mt-step-g" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#FF7AA8" /><stop offset="1" stopColor="#8570FF" />
+        </linearGradient>
+      </defs>
+      <g fill="url(#mt-step-g)">
+        <ellipse cx="8" cy="9" rx="3.2" ry="5" transform="rotate(-12 8 9)" />
+        <ellipse cx="7.2" cy="17.6" rx="2.2" ry="2" />
+        <ellipse cx="16" cy="6.5" rx="3.2" ry="5" transform="rotate(12 16 6.5)" />
+        <ellipse cx="16.8" cy="15.1" rx="2.2" ry="2" />
+      </g>
+    </svg>
+  );
+}
+
+function MiniTile({ icon, label, value, unit, sub, pct = 0, colors, onClick, corner, warn, segments }) {
   const w = `${Math.round(Math.min(1, Math.max(0, pct)) * 100)}%`;
   return (
     <motion.div role="button" tabIndex={0} className={`mini-tile ${warn ? 'warn' : ''}`} onClick={onClick}
@@ -273,7 +311,17 @@ function MiniTile({ icon, label, value, unit, sub, pct = 0, colors, onClick, cor
       <span className="mt-head"><span className="mt-ico">{icon}</span><span className="mt-label">{label}</span></span>
       <span className="mt-val">{value}{unit ? <small>{unit}</small> : null}{corner}</span>
       <span className="mt-sub">{sub}</span>
-      <span className="mt-bar"><motion.i initial={{ width: 0 }} animate={{ width: w }} transition={{ duration: 0.8, delay: 0.2, ease: [0.22, 1, 0.36, 1] }} /></span>
+      {segments ? (
+        // one segment per 1,000 steps, each filling in turn
+        <span className="mt-segs" style={{ gridTemplateColumns: `repeat(${segments.n}, 1fr)` }}>
+          {Array.from({ length: segments.n }, (_, i) => (
+            <span key={i}><motion.i initial={{ width: 0 }} animate={{ width: `${Math.round(Math.min(1, Math.max(0, segments.filled - i)) * 100)}%` }}
+              transition={{ duration: 0.35, delay: 0.2 + i * 0.06, ease: 'easeOut' }} /></span>
+          ))}
+        </span>
+      ) : (
+        <span className="mt-bar"><motion.i initial={{ width: 0 }} animate={{ width: w }} transition={{ duration: 0.8, delay: 0.2, ease: [0.22, 1, 0.36, 1] }} /></span>
+      )}
     </motion.div>
   );
 }
