@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useState } from 'react';
+import { motion } from 'framer-motion';
 import { useStore, updateDay, todayKey, emptyDay, ensureSeed } from '../lib/store.js';
 import { dayTotals, burned, macroGoals, dayScore, fmtH, fmtTime } from '../lib/calc.js';
 import { mealSlots, planForDate, habitForDay, offSlots } from '../data/plan.js';
@@ -7,8 +7,7 @@ import { suggestFoods } from '../lib/suggest.js';
 import { goalOf } from '../lib/goals.js';
 import WatchCard from '../components/WatchCard.jsx';
 import PhotoDiary from '../components/PhotoDiary.jsx';
-import { Confetti } from './Move.jsx';
-import { Ring, Gauge, CountUp, Card, Bar, stagger, rise, WaterGlass, MoonScene, Sheet, Button, Pill, tap, useNow } from '../components/ui.jsx';
+import { Ring, Gauge, CountUp, Card, Bar, stagger, rise, WaterGlass, Sheet, Button, tap, useNow } from '../components/ui.jsx';
 
 const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 const MACRO_COLORS = { p: ['#FF4081', '#FF7AA8'], c: ['#FFB340', '#FFD27A'], f: ['#8570FF', '#B3A6FF'], fb: ['#20C975', '#6BE3A8'] };
@@ -62,7 +61,7 @@ export default function Home({ go, openScan, toast }) {
 
   return (
     <motion.div className="screen" variants={stagger} initial="hidden" animate="show">
-      <motion.header className="top" variants={rise}>
+      <motion.header className="top home-top" variants={rise}>
         <div>
           <div className="muted small">{now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}</div>
           <h1 className="title">{greet}{profile.name ? `, ${profile.name.split(' ')[0]}` : ''} <motion.span className="wave" animate={{ rotate: [0, 18, -8, 18, 0] }} transition={{ duration: 1.6, repeat: 3, repeatDelay: 2.5 }}>👋</motion.span></h1>
@@ -72,65 +71,46 @@ export default function Home({ go, openScan, toast }) {
         </motion.button>
       </motion.header>
 
-      {/* ENERGY HUB: calorie gauge + day score, with Water / Steps / Sleep / Work in the same bordered box */}
+      {/* ENERGY HUB (compact): calories + day score, then Water / Steps / Sleep / Work as one row of mini tiles */}
       <div className="energy-hub">
-      <Card className="hero compact flush">
-        <div className="hero-head">
-          <div>
+        <div className="eh-head">
+          <div className="eh-title">
             <div className="eyebrow">TODAY’S ENERGY</div>
-            <div className="tiny muted">{goalOf(profile).icon} {goalOf(profile).label} · {profile.diet === 'nonveg' ? '🍗 Non-veg' : '🥦 Veg'}</div>
+            <div className="tiny muted ellipsis">{goalOf(profile).icon} {goalOf(profile).label} · {profile.diet === 'nonveg' ? '🍗 Non-veg' : '🥦 Veg'}</div>
           </div>
-          <div className="score-badge-ring" title="Day score">
-            <Ring size={54} stroke={6} value={score} max={100} colors={['#FFB340', '#FF7A59']} id="score" delay={0.3}>
-              <span className="score-num"><CountUp value={score} /></span>
+          <div className="eh-score" title="Day score">
+            <Ring size={38} stroke={5} value={score} max={100} colors={['#FFB340', '#FF7A59']} id="score" delay={0.3}>
+              <span className="score-num sm"><CountUp value={score} /></span>
             </Ring>
             <span className="tiny muted">Day<br />score</span>
           </div>
         </div>
-        <div className="hero-body">
-          <Gauge size={104} stroke={10} value={t.kcal} max={profile.targetKcal + out} over={over} id="hero">
-            <div className="big"><CountUp value={Math.abs(left)} /></div>
-            <div className={`tiny ${over ? 'over-text' : 'muted'}`}>{over ? 'kcal over' : 'kcal left'}</div>
+        <div className="eh-body">
+          <Gauge size={96} stroke={8} value={t.kcal} max={profile.targetKcal + out} over={over} id="hero" ticks={36}>
+            <b className="eh-left"><CountUp value={Math.abs(left)} /></b>
+            <span className={`eh-left-l ${over ? 'over-text' : 'muted'}`}>{over ? 'kcal over' : 'kcal left'}</span>
           </Gauge>
-          <div className="hero-stats">
+          <div className="eh-stats">
             <div><span className="dot" style={{ background: '#00D99A' }} />Eaten<b><CountUp value={t.kcal} /></b></div>
             <div><span className="dot" style={{ background: '#FF4D6D' }} />Burned<b><CountUp value={out} /></b></div>
             <div><span className="dot" style={{ background: '#FFB340' }} />Target<b>{profile.targetKcal}</b></div>
-            <div className="hero-mini"><Bar value={t.kcal} max={profile.targetKcal + out} colors={over ? ['#FFB340', '#FF4D6D'] : ['#00D9FF', '#00D99A']} height={6} /></div>
+            <Bar value={t.kcal} max={profile.targetKcal + out} colors={over ? ['#FFB340', '#FF4D6D'] : ['#00D9FF', '#00D99A']} height={5} />
           </div>
         </div>
-      </Card>
-
-      {/* TILES — Water / Steps / Sleep / Work, inside the energy hub */}
-      <div className="grid2 hub-tiles">
-        <Card className="tile" onClick={() => setSheet('water')} glow="#00D9FF">
-          <div className="tile-head"><span>💧 Water</span><Pill color="#0066FF">{Math.round((day.water || 0) * 0.25 * 10) / 10} L</Pill></div>
-          <div className="water-row">
-            <WaterGlass value={day.water || 0} max={profile.waterGoal} />
-            <div>
-              <div className="big2"><CountUp value={day.water || 0} /><small>/{profile.waterGoal}</small></div>
-              <motion.button className="plus" aria-label="Add a glass of water" whileTap={{ scale: 0.8, rotate: 90 }} onClick={(e) => { e.stopPropagation(); addWater(1); }}>+</motion.button>
-            </div>
-          </div>
-        </Card>
-
-        <StepsTile day={day} profile={profile} go={go} />
-
-        <Card className="tile sleep-tile" onClick={() => setSheet('sleep')} glow="#8570FF">
-          <div className="tile-head"><span>😴 Sleep</span>{day.sleep && <Pill color="#8570FF">auto</Pill>}</div>
-          <MoonScene />
-          <div className="big2">{day.sleep ? fmtH(day.sleep.mins) : '—'}</div>
-          <div className="tiny muted">{day.sleep ? `${fmtTime(day.sleep.start)} → ${fmtTime(day.sleep.end)}` : 'Detected automatically'}</div>
-        </Card>
-
-        <Card className="tile" onClick={() => setSheet('work')} glow="#00D99A">
-          <div className="tile-head"><span>💻 Work</span><Pill color="#00B386">{day.breaks || 0}/{Math.max(breaksDue, 1)} breaks</Pill></div>
-          <div className="big2">{fmtH(workMins)}</div>
-          <div className="tiny muted">{profile.workStart}–{profile.workEnd}</div>
-          <Bar value={workMins} max={workEnd - workStart} colors={['#00D99A', '#00D9FF']} delay={0.3} />
-          <div className="tiny muted" style={{ marginTop: 6 }}>{breaksDue > (day.breaks || 0) ? '⚠️ Time to stand & stretch' : '✅ Posture on track'}</div>
-        </Card>
-      </div>
+        <div className="eh-tiles">
+          <MiniTile icon="💧" label="Water" value={day.water || 0} unit={`/${profile.waterGoal}`} sub={`${Math.round((day.water || 0) * 0.25 * 10) / 10} L`}
+            pct={(day.water || 0) / profile.waterGoal} colors={['#00D9FF', '#0066FF']} onClick={() => setSheet('water')}
+            corner={<motion.button type="button" className="mt-plus" aria-label="Add a glass of water" whileTap={{ scale: 0.8, rotate: 90 }} onClick={(e) => { e.stopPropagation(); addWater(1); }}>+</motion.button>} />
+          <MiniTile icon="👟" label="Steps" value={(day.steps || 0).toLocaleString()} unit=""
+            sub={`/${(profile.stepGoal / 1000).toFixed(profile.stepGoal % 1000 ? 1 : 0)}k${(day.steps || 0) >= profile.stepGoal && profile.stepGoal > 0 ? ' 🎉' : ''}`}
+            pct={(day.steps || 0) / (profile.stepGoal || 1)} colors={['#FF4081', '#8570FF']} onClick={() => go('move')} />
+          <MiniTile icon="😴" label="Sleep" value={day.sleep ? fmtH(day.sleep.mins) : '—'} unit=""
+            sub={day.sleep ? `⏰ ${fmtTime(day.sleep.end)}` : 'auto'}
+            pct={day.sleep ? day.sleep.mins / ((profile.sleepGoalH || 8) * 60) : 0} colors={['#8570FF', '#B3A6FF']} onClick={() => setSheet('sleep')} />
+          <MiniTile icon="💻" label="Work" value={fmtH(workMins)} unit=""
+            sub={`${day.breaks || 0}/${Math.max(breaksDue, 1)} breaks`} warn={breaksDue > (day.breaks || 0)}
+            pct={workMins / Math.max(1, workEnd - workStart)} colors={['#00D99A', '#00D9FF']} onClick={() => setSheet('work')} />
+        </div>
       </div>
 
       {/* SMARTWATCH right under the energy hub */}
@@ -283,24 +263,18 @@ function MealsCard({ day, plan, next, nm, go, openScan, ateAsPlanned, off, offAl
   );
 }
 
-function StepsTile({ day, profile, go }) {
-  const steps = day.steps || 0;
-  const reached = steps >= profile.stepGoal && profile.stepGoal > 0;
-  const [party, setParty] = useState(false);
-  const shown = useRef(false);
-  useEffect(() => {
-    if (reached && !shown.current) { shown.current = true; setParty(true); const t = setTimeout(() => setParty(false), 2600); return () => clearTimeout(t); }
-  }, [reached]);
+/** One compact stat tile in the energy hub: icon + label, value, a short line, and a thin progress bar. */
+function MiniTile({ icon, label, value, unit, sub, pct = 0, colors, onClick, corner, warn }) {
+  const w = `${Math.round(Math.min(1, Math.max(0, pct)) * 100)}%`;
   return (
-    <Card className="tile steps-tile" onClick={() => go('move')} glow="#FF4081">
-      <div className="tile-head"><span>👟 Steps</span><Pill color={reached ? '#00B386' : '#D6336C'}>{reached ? '🎉 goal' : day.stepsSource === 'Health Connect' ? 'auto' : 'sensor'}</Pill></div>
-      <Gauge size={70} stroke={7} value={steps} max={profile.stepGoal} colors={['#FF4081', '#8570FF']} warn={['#00D99A', '#00D9FF']} over={reached} id="steps" delay={0.2} ticks={24}>
-        <span className="shoe">👟</span>
-        <b className="steps-num"><CountUp value={steps} /></b>
-        <span className="tiny muted">/{(profile.stepGoal / 1000).toFixed(profile.stepGoal % 1000 ? 1 : 0)}k</span>
-      </Gauge>
-      <AnimatePresence>{party && <motion.div className="tile-party" initial={{ opacity: 1 }} exit={{ opacity: 0 }}><Confetti n={24} /></motion.div>}</AnimatePresence>
-    </Card>
+    <motion.div role="button" tabIndex={0} className={`mini-tile ${warn ? 'warn' : ''}`} onClick={onClick}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.(); } }}
+      whileTap={{ scale: 0.96 }} style={{ '--c1': colors[0], '--c2': colors[1] }} aria-label={`${label}: ${value}${unit || ''}, ${sub}`}>
+      <span className="mt-head"><span className="mt-ico">{icon}</span><span className="mt-label">{label}</span></span>
+      <span className="mt-val">{value}{unit ? <small>{unit}</small> : null}{corner}</span>
+      <span className="mt-sub">{sub}</span>
+      <span className="mt-bar"><motion.i initial={{ width: 0 }} animate={{ width: w }} transition={{ duration: 0.8, delay: 0.2, ease: [0.22, 1, 0.36, 1] }} /></span>
+    </motion.div>
   );
 }
 

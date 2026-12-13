@@ -15,22 +15,6 @@ const ago = (iso) => {
 
 const hhmm = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
 
-/** Today's last SpO₂ / stress / HRV results received from the band. */
-function BandResults() {
-  const w = useStore((s) => s.watch) || {};
-  const rows = [
-    w.band_spo2?.length && ['🩸 SpO₂', `${w.spo2}%`, w.spo2At],
-    w.band_stress?.length && ['🧘 Stress', `${w.stress}`, w.stressAt],
-    w.band_hrv?.length && ['💓 HRV', `${w.hrv} ms`, w.hrvAt],
-  ].filter(Boolean);
-  if (!rows.length) return null;
-  return (
-    <div className="band-results">
-      {rows.map(([k, v, t]) => <span key={k} className="small"><span className="muted">{k}</span> <b>{v}</b> <span className="tiny muted">{hhmm(t)}</span></span>)}
-    </div>
-  );
-}
-
 const EVERY = [[0, 'Off'], [30, 'Every 30 min'], [60, 'Every 1 hour'], [120, 'Every 2 hours']];
 
 const when = (t) => {
@@ -67,21 +51,21 @@ function BandTimer() {
   };
   return (
     <div className="band-timer">
-      <div className="row-between center-v">
-        <button type="button" className="btn btn-dark band-now" disabled={busy} onClick={now}>{busy ? 'Getting data…' : '⟳ Get data from band'}</button>
+      {/* one row: get data now · automatic check · custom minutes */}
+      <div className="bt-row">
+        <button type="button" className="btn btn-dark band-now" disabled={busy} onClick={now}>{busy ? 'Getting…' : '⟳ Get data'}</button>
         <select className="band-every" value={custom ? 'custom' : String(every)} onChange={(e) => pick(e.target.value)} aria-label="Check the band automatically">
-          {EVERY.map(([m, l]) => <option key={m} value={String(m)}>{m ? `Auto: ${l.toLowerCase()}` : 'Auto: off'}</option>)}
-          <option value="custom">Auto: custom…</option>
+          {EVERY.map(([m, l]) => <option key={m} value={String(m)}>{m ? l : 'Auto off'}</option>)}
+          <option value="custom">Custom…</option>
         </select>
+        {custom && (
+          <span className="band-custom">
+            <input type="number" min="5" max="1440" step="5" value={mins} onChange={(e) => setMins(e.target.value)} onBlur={() => setBandEvery(Math.max(5, Number(mins) || 30))} aria-label="Minutes between checks" />
+            <span className="tiny muted">min</span>
+          </span>
+        )}
       </div>
-      {custom && (
-        <div className="row gap center-v band-custom">
-          <span className="tiny muted">Every</span>
-          <input type="number" min="5" max="1440" step="5" value={mins} onChange={(e) => setMins(e.target.value)} onBlur={() => setBandEvery(Math.max(5, Number(mins) || 30))} />
-          <span className="tiny muted">minutes</span>
-        </div>
-      )}
-      <span className="tiny muted">🕒 Last reading {when(lastData || null)} · last checked {when(lastCheck || null)}</span>
+      <span className="tiny muted bt-last">🕒 Last reading {when(lastData || null)} · checked {when(lastCheck || null)}</span>
       {note && <span className="tiny muted check-note">{note}</span>}
     </div>
   );
@@ -98,7 +82,6 @@ function BandRow() {
     // name, battery and the stop link sit in the card header; here the results, refresh and timer
     return (
       <div className="band-live">
-        <BandResults />
         <BandTimer />
       </div>
     );
@@ -174,27 +157,25 @@ export default function WatchCard({ compact = false }) {
   if (tab === 'history') seenHistory.current = true;
   const hasWatch = !!(w.hr || w.spo2 || w.hrv || w.rhr);
   const sources = w.sources || [];
+  const title = (hasWatch && appName(w.device)) || 'Smartwatch';
+  const bandName = band.name || savedBand?.name || '';
   return (
     <>
     <Card className={`watch console ${compact ? 'compact' : ''}`} glow="#FF4D6D">
-      <div className="row-between">
-        <span className="b">
-          ⌚ {(hasWatch && appName(w.device)) || 'Smartwatch'}
-          {bandSupported && savedBand?.on && (
-            <span className="band-badge">
-              <i className={`dot ${bandOn ? 'on' : band.state === 'connecting' || band.state === 'scanning' ? 'wait' : 'off'}`} />
-              {bandOn ? 'Connected' : band.state === 'connecting' || band.state === 'scanning' ? 'Connecting…' : 'Not connected'}
-              {' · '}{band.name || savedBand?.name || 'Band'}{band.battery != null ? ` · 🔋 ${band.battery}%` : ''}
-            </span>
-          )}
-        </span>
-        <div className="sync-col">
-          <motion.button className="sync" whileTap={{ scale: 0.9 }} onClick={sync} disabled={busy} aria-label="Refresh">
-            <motion.span animate={busy ? { rotate: 360 } : { rotate: 0 }} transition={busy ? { repeat: Infinity, duration: 0.8, ease: 'linear' } : {}}>⟳</motion.span>
-            <span className="tiny muted">{busy ? 'checking' : ago(w.lastSync)}</span>
-          </motion.button>
-          {bandOn && <button type="button" className="tiny link" onClick={() => disconnectBand(true)}>Stop reading the band</button>}
-        </div>
+      {/* one-line header: name · connection · battery · refresh */}
+      <div className="watch-head">
+        <span className="b watch-title">⌚ {title}</span>
+        {bandSupported && savedBand?.on && (
+          <span className="band-badge">
+            <i className={`dot ${bandOn ? 'on' : band.state === 'connecting' || band.state === 'scanning' ? 'wait' : 'off'}`} />
+            {bandOn ? 'Connected' : band.state === 'connecting' || band.state === 'scanning' ? 'Connecting…' : 'Not connected'}
+            {bandName && bandName !== title ? ` · ${bandName}` : ''}{band.battery != null ? ` · 🔋 ${band.battery}%` : ''}
+          </span>
+        )}
+        <motion.button className="sync" whileTap={{ scale: 0.9 }} onClick={sync} disabled={busy} aria-label="Refresh">
+          <motion.span animate={busy ? { rotate: 360 } : { rotate: 0 }} transition={busy ? { repeat: Infinity, duration: 0.8, ease: 'linear' } : {}}>⟳</motion.span>
+          <span className="tiny muted">{busy ? 'checking' : ago(w.lastSync)}</span>
+        </motion.button>
       </div>
       <div className="watch-tabs" role="tablist" aria-label="Watch views">
         {[['present', 'Present', '〜'], ['history', 'History', '◷']].map(([k, l, ico]) => (
@@ -229,11 +210,20 @@ export default function WatchCard({ compact = false }) {
           </motion.div>
         )}
       </div>
+      {/* each vital shows its own time (when it was measured); resting HR gives way to stress when the band has no resting value */}
       <div className="vitals">
-        <div><span className="tiny muted">Resting</span><b>{w.rhr ?? '—'}</b><span className="tiny muted">bpm</span></div>
-        <div><span className="tiny muted">SpO₂</span><b>{w.spo2 ?? '—'}</b><span className="tiny muted">%</span></div>
-        <div><span className="tiny muted">HRV</span><b>{w.hrv ?? '—'}</b><span className="tiny muted">ms</span></div>
-        <div><span className="tiny muted">Distance</span><b>{w.km ?? '—'}</b><span className="tiny muted">km</span></div>
+        {[
+          w.rhr != null ? ['Resting', w.rhr, 'bpm', null] : w.stress != null ? ['Stress', w.stress, '', w.stressAt] : ['Resting', null, 'bpm', null],
+          ['SpO₂', w.spo2, '%', w.spo2At],
+          ['HRV', w.hrv, 'ms', w.hrvAt],
+          ['Distance', w.km, 'km', null],
+        ].map(([l, v, u, at]) => (
+          <div key={l}>
+            <span className="tiny muted">{l}</span>
+            <b>{v ?? '—'}{v != null && u ? <small>{u}</small> : null}</b>
+            <span className="vt-at">{at ? hhmm(at) : v == null ? u : ' '}</span>
+          </div>
+        ))}
       </div>
       <BandRow />
       {!hasWatch && !bandOn && (
@@ -253,7 +243,13 @@ export default function WatchCard({ compact = false }) {
       )}
       </motion.div>
       <div hidden={tab !== 'history'}>{tab === 'history' || seenHistory.current ? <WatchHistory /> : null}</div>
-      <div className="row-between watch-foot"><span className="tiny muted">🔁 Two-way sync on</span><button className="tiny link" onClick={() => setGuide(true)}>Watch setup help</button></div>
+      <div className="row-between watch-foot">
+        <span className="tiny muted">🔁 Two-way sync on</span>
+        <span className="watch-links">
+          {bandOn && <button type="button" className="tiny link" onClick={() => disconnectBand(true)}>Stop reading band</button>}
+          <button type="button" className="tiny link" onClick={() => setGuide(true)}>Setup help</button>
+        </span>
+      </div>
     </Card>
     {guideEl}
     </>

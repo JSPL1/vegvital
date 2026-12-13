@@ -818,33 +818,84 @@ select.input option { background: var(--bg2); color: var(--text); }
 
 @media (prefers-reduced-motion: reduce) { .night-chart::before { display: none; } .blk, .night-metric, .mline { filter: none; transition: none; } }
 
-/* ---------- energy hub: calorie gauge + Water/Steps/Sleep/Work in one bordered box (task 1) */
+/* ---------- energy hub (compact): calories + Water/Steps/Sleep/Work in one bordered box, sized so the
+   watch card below fits on the same phone screen without scrolling */
 .energy-hub {
-  border-radius: 26px;
-  padding: 12px;
-  margin-bottom: 14px;
+  border-radius: 22px;
+  padding: 10px 10px 10px;
+  margin-bottom: 10px;
   border: 1.6px solid transparent;
   background:
     var(--surface) padding-box,
     linear-gradient(135deg, #00D9FF, #8570FF 45%, #FF4081) border-box;
   box-shadow: var(--raise);
 }
-.energy-hub .hero.flush { background: none; border: 0; box-shadow: none; margin: 0 0 8px; padding: 0; }
-.energy-hub { padding: 10px; }
-.energy-hub .hero.compact .hero-body { gap: 10px; }
-.energy-hub .hero.compact .hero-body .big { font-size: 23px; }
-.energy-hub .hero.compact .hero-stats { gap: 5px; font-size: 12px; }
-/* compact tiles — about half the previous height */
-.energy-hub .hub-tiles { margin: 0; gap: 8px; }
-.energy-hub .hub-tiles .tile { min-height: 0; padding: 10px; gap: 5px; }
-.energy-hub .hub-tiles .tile-head { font-size: 12.5px; }
-.energy-hub .hub-tiles .big2 { font-size: 17px; }
-.energy-hub .hub-tiles .water-row { gap: 6px; }
-.energy-hub .hub-tiles .glass { width: 40px; height: 60px; }
-.energy-hub .hub-tiles .plus { width: 30px; height: 30px; }
-.energy-hub .hub-tiles .moon-scene { height: 32px; }
-.energy-hub .hub-tiles .sleep-tile .big2 { margin-top: 2px; }
-.energy-hub .hub-tiles .tile .bar-wrap, .energy-hub .hub-tiles .tile .bar { height: 5px; }
+.eh-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.eh-title { min-width: 0; }
+.eh-title .eyebrow { font-size: 10px; letter-spacing: 1.2px; }
+.eh-score { display: flex; align-items: center; gap: 6px; padding: 2px 10px 2px 2px; border-radius: 99px; background: var(--surface-2); box-shadow: var(--inset); flex-shrink: 0; }
+.eh-score .tiny { line-height: 1.05; font-size: 10px; }
+.score-num.sm { font-size: 13px; }
+.eh-body { display: flex; align-items: center; gap: 12px; margin: 4px 0 8px; }
+.eh-left { font-family: var(--mono); font-weight: 800; font-size: 16px; line-height: 1; }
+.eh-left-l { font-size: 9px; line-height: 1; }
+.eh-stats { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.eh-stats > div { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+.eh-stats b { margin-left: auto; color: var(--text); font-family: var(--mono); font-size: 14px; }
+.eh-stats .dot { width: 8px; height: 8px; }
+.eh-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.mini-tile { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 7px 7px 8px; border-radius: 14px; text-align: left; cursor: pointer; overflow: hidden;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c1) 16%, transparent), rgba(255,255,255,.02) 70%);
+  border: 1px solid color-mix(in srgb, var(--c1) 26%, transparent); box-shadow: var(--raise-sm); }
+.mini-tile:focus-visible { outline: 2px solid var(--c1); outline-offset: 1px; }
+.mt-head { display: flex; align-items: center; gap: 3px; min-height: 18px; }
+.mt-ico { font-size: 13px; line-height: 1; }
+.mt-label { font-size: 10.5px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-val { display: flex; align-items: center; font-family: var(--mono); font-weight: 800; font-size: 14px; color: var(--text); white-space: nowrap; letter-spacing: -.3px; margin-top: 2px; min-height: 20px; }
+.mt-val small { font-size: 10px; font-weight: 600; color: var(--muted); margin-left: 1px; }
+.mt-sub { font-size: 9.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-tile.warn .mt-sub { color: #FFB340; }
+.mt-bar { display: block; height: 3px; margin-top: 4px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; }
+.mt-bar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--c1), var(--c2)); box-shadow: 0 0 6px color-mix(in srgb, var(--c1) 60%, transparent); }
+.mt-plus { margin-left: auto; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; font-weight: 800; line-height: 1; color: #fff;
+  background: linear-gradient(145deg, #2ea8ff, #0066FF); box-shadow: 0 2px 6px rgba(0,102,255,.5); flex-shrink: 0; }
+[data-theme='light'] .mt-bar { background: rgba(20,36,56,.1); }
+.lite .mt-bar i, .lite .mt-plus { box-shadow: none; }
+
+/* greeting on one line, so both boxes fit on the first screen */
+.home-top { margin-bottom: 10px; }
+.home-top .title { font-size: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-top .avatar { width: 40px; height: 40px; font-size: 16px; }
+
+/* compact watch card: one-line header, slim tabs, one-row timer */
+.watch-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.watch-title { flex-shrink: 0; }
+.watch-head .band-badge { margin: 0; min-width: 0; flex: 1; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-flex; }
+.watch-head .sync { margin-left: auto; flex-shrink: 0; font-size: 16px; }
+.watch.compact { padding: 11px 12px 9px; }
+.watch.compact .watch-tabs { margin: 8px 0 2px; padding: 3px; }
+.watch.compact .wt { padding: 6px 0; font-size: 12.5px; }
+.watch.compact .hr-row { margin: 6px 0 2px; gap: 10px; }
+.watch.compact .heart-wrap { width: 40px; height: 40px; }
+.watch.compact .heart { font-size: 20px; }
+.watch.compact .big { font-size: 26px; }
+.watch.compact .vitals { margin-top: 4px; }
+.watch.compact .vitals div { padding: 4px 2px; gap: 0; }
+.watch.compact .vitals .tiny { font-size: 10px; }
+.watch.compact .vitals b small { font-size: 9px; font-weight: 600; color: #9aa6c2; margin-left: 1px; }
+.vt-at { font-size: 9px; color: #9aa6c2; line-height: 1.2; min-height: 11px; }
+.watch.compact .band-live { margin: 6px 0 0; }
+.band-timer { gap: 4px; margin-top: 2px; }
+.bt-row { display: flex; align-items: center; gap: 6px; }
+.band-timer .btn { margin-top: 0; }
+.bt-row .band-now { flex-shrink: 0; padding: 7px 10px; font-size: 12.5px; }
+.bt-row .band-every { flex: 1; min-width: 0; padding: 7px 6px; }
+.bt-row .band-custom { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.bt-row .band-custom input { width: 50px; padding: 6px 6px; }
+.bt-last { font-size: 10.5px; }
+.watch.compact .watch-foot { margin-top: 4px; }
+.watch-links { display: inline-flex; gap: 12px; }
+[data-theme='light'] .vt-at, [data-theme='light'] .watch.compact .vitals b small { color: #5b6578; }
 
 /* ---------- scan: meal chips overlaid on the photo, semi-transparent (tasks 2, 3) */
 .slot-overlay { position: absolute; top: 0; left: 0; right: 0; z-index: 3; display: flex; align-items: center; gap: 8px; padding: 8px 8px 20px; background: linear-gradient(to bottom, rgba(5,9,16,.72), rgba(5,9,16,.28) 60%, transparent); }
