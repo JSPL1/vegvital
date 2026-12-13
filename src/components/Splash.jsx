@@ -8,6 +8,7 @@ import { draw, group } from '../lib/motion.js';
 export const SPLASH_COUNT = 30;
 const LAST_KEY = 'vv-splash-last';
 const SPEED = 1.15; // study seconds per real second
+const APP = (id) => id >= 11 && id <= 24; // VegVital screens and kitchen: a full story, played faster
 const RUN = 2400; // ms of animation before the box opens
 // letterbox colours per group (prismatic icons, wallet, food, data), matched to each study's edges
 const EDGE = [
@@ -74,14 +75,15 @@ export default function Splash({ lite, onReveal, onDone }) {
     let raf = 0, start = 0, last = 0, stopped = false;
     const paint = (sec) => { try { draw(c, id, sec); } catch { /* a frame failing must never block the app */ } };
     if (lite) {
-      paint(1.8);
-      fontsReady().then(() => { if (!stopped) paint(1.8); });
+      const still = APP(id) ? 4.2 : 1.8;
+      paint(still);
+      fontsReady().then(() => { if (!stopped) paint(still); });
       return () => { stopped = true; };
     }
     const frame = (now) => {
       if (stopped) return;
       if (!start) start = now;
-      if (now - last >= 1000 / 45) { paint(((now - start) / 1000) * SPEED); last = now; }
+      if (now - last >= 1000 / 45) { paint(((now - start) / 1000) * (APP(id) ? 2 : SPEED)); last = now; }
       raf = requestAnimationFrame(frame);
     };
     paint(0);
