@@ -962,24 +962,15 @@ select.input option { background: var(--bg2); color: var(--text); }
 .mt-plus::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid rgba(46,168,255,.6); animation: plusRing 2.6s ease-out infinite; }
 @keyframes plusRing { 0% { transform: scale(.85); opacity: .9; } 70%, 100% { transform: scale(1.5); opacity: 0; } }
 
-/* ---------- avatar: rotating iridescent ring + soft breathing glow */
-.avatar { position: relative; isolation: isolate; }
-.avatar::before { content: ''; position: absolute; inset: -3px; border-radius: 50%; z-index: -1;
-  background: conic-gradient(from 0deg, #00D9FF, #8570FF, #FF4081, #FFB340, #00D99A, #00D9FF); animation: avatarSpin 4s linear infinite; }
-.avatar::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; z-index: -2;
-  background: radial-gradient(circle, color-mix(in srgb, var(--primary) 45%, transparent), transparent 70%); animation: avatarBreath 3s ease-in-out infinite; }
-@keyframes avatarSpin { to { transform: rotate(360deg); } }
-@keyframes avatarBreath { 0%, 100% { transform: scale(.9); opacity: .55; } 50% { transform: scale(1.12); opacity: 1; } }
-
 /* band connect button: text wraps inside the button instead of running off it */
 .band-row .btn { white-space: normal; line-height: 1.3; text-align: center; padding: 10px 12px; }
 
 /* lite / reduced motion: still tiles */
 .lite .mtg-wave, .lite .mt-steps .fp, .lite .mt-moon .moon-body, .lite .mt-moon .tw, .lite .mt-laptop .lap-l, .lite .mt-laptop .lap-cur,
-.lite .mt-bar i::after, .lite .mt-segs > span i::after, .lite .mini-tile.warn, .lite .mt-plus::after, .lite .avatar::before, .lite .avatar::after { animation: none; }
+.lite .mt-bar i::after, .lite .mt-segs > span i::after, .lite .mini-tile.warn, .lite .mt-plus::after { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .mtg-wave, .mt-steps .fp, .mt-moon .moon-body, .mt-moon .tw, .mt-laptop .lap-l, .mt-laptop .lap-cur,
-  .mt-bar i::after, .mt-segs > span i::after, .mini-tile.warn, .mt-plus::after, .avatar::before, .avatar::after { animation: none; }
+  .mt-bar i::after, .mt-segs > span i::after, .mini-tile.warn, .mt-plus::after { animation: none; }
 }
 
 /* ---------- opening animation (Splash.jsx): 30 styles, ~2 s, ends with a glass box opening out */
@@ -1023,3 +1014,48 @@ select.input option { background: var(--bg2); color: var(--text); }
 .intro .screen > :nth-child(n+7) { animation-delay: .5s; }
 .lite.intro .screen > *, .intro.lite .screen > * { animation: none; }
 @media (prefers-reduced-motion: reduce) { .intro .screen > * { animation: none !important; } }
+
+/* ---------- digital avatar: a 5-second HUD intro, then a calm static ring */
+.dav { position: relative; overflow: visible; isolation: isolate; }
+.dav-hud { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; transform: translate(-50%, -50%); overflow: visible; pointer-events: none; z-index: -1; }
+.dav-hud circle, .dav-hud g { transform-box: view-box; transform-origin: 50% 50%; }
+.dav-ticks { fill: none; stroke: url(#dav-g); stroke-width: 1.8; stroke-dasharray: 1.4 4.88; opacity: .35; transition: opacity .8s; }
+.dav-ring { fill: none; stroke: url(#dav-g); stroke-width: 1.5; opacity: .85; }
+.dav-arc { fill: none; stroke: url(#dav-arc); stroke-width: 2.6; stroke-linecap: round; stroke-dasharray: 36 140; opacity: 0; }
+.dav-orbit { opacity: 0; }
+.dav-orbit circle { fill: #EFFFFF; }
+.dav-orbit .trail { fill: #00E5FF; opacity: .35; }
+.dav-pulse { fill: none; stroke: #00E5FF; stroke-width: 1.2; opacity: 0; }
+.dav-face { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; pointer-events: none; }
+.dav-scan { position: absolute; left: 0; right: 0; height: 32%; top: -32%; background: linear-gradient(180deg, transparent, rgba(233,255,255,.8), transparent); opacity: 0; }
+.dav-letter { position: relative; z-index: 1; font-family: var(--mono); font-weight: 800; }
+
+.dav.run { animation: davGlow 5s ease-in-out both; }
+.dav.run .dav-ticks { animation: davTicks 5s cubic-bezier(.2,.8,.2,1) both; }
+.dav.run .dav-ring { animation: davRingIn .9s .1s cubic-bezier(.2,.8,.2,1) both; }
+.dav.run .dav-arc { animation: davArc 4.8s cubic-bezier(.25,.6,.3,1) .2s both; }
+.dav.run .dav-orbit { animation: davOrbit 4.6s cubic-bezier(.3,.7,.4,1) .3s both; }
+.dav.run .dav-pulse.p1 { animation: davPulse 1.4s ease-out .4s 3 both; }
+.dav.run .dav-pulse.p2 { animation: davPulse 1.4s ease-out 1.1s 3 both; }
+.dav.run .dav-scan { animation: davScan 1.1s ease-in-out .2s 3 both; }
+.dav.run .dav-letter { animation: davGlitch 1.3s steps(12) both; }
+
+@keyframes davTicks { 0% { opacity: 0; transform: scale(.55) rotate(-120deg); } 16% { opacity: .95; transform: scale(1) rotate(0deg); } 100% { opacity: .95; transform: rotate(180deg); } }
+@keyframes davRingIn { 0% { opacity: 0; transform: scale(.7); } 100% { opacity: .9; transform: scale(1); } }
+@keyframes davArc { 0% { opacity: 0; transform: rotate(0deg); } 8% { opacity: 1; } 80% { opacity: 1; transform: rotate(1080deg); } 100% { opacity: 0; transform: rotate(1260deg); } }
+@keyframes davOrbit { 0% { opacity: 0; transform: rotate(0deg); } 10%, 85% { opacity: 1; } 100% { opacity: 0; transform: rotate(-720deg); } }
+@keyframes davPulse { 0% { opacity: .85; transform: scale(.85); } 100% { opacity: 0; transform: scale(1.5); } }
+@keyframes davScan { 0% { top: -32%; opacity: 0; } 15% { opacity: 1; } 100% { top: 100%; opacity: 0; } }
+@keyframes davGlitch {
+  0%, 85% { text-shadow: 1.6px 0 #00E5FF, -1.6px 0 #FF3D9A; }
+  20% { transform: translateX(-1px); } 40% { transform: translateX(1px); } 60% { transform: translateX(-.6px); }
+  100% { text-shadow: none; transform: none; }
+}
+@keyframes davGlow {
+  0% { box-shadow: var(--raise-sm), 0 0 0 rgba(0,229,255,0); }
+  18% { box-shadow: var(--raise-sm), 0 0 28px rgba(0,229,255,.75); }
+  60% { box-shadow: var(--raise-sm), 0 0 20px rgba(124,108,255,.6); }
+  100% { box-shadow: var(--raise-sm), 0 0 18px var(--primary-glow); }
+}
+.lite .dav, .lite .dav * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .dav, .dav * { animation: none !important; } }

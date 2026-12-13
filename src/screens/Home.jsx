@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { useStore, updateDay, todayKey, emptyDay, ensureSeed } from '../lib/store.js';
 import { dayTotals, burned, macroGoals, dayScore, fmtH, fmtTime } from '../lib/calc.js';
 import { mealSlots, planForDate, habitForDay, offSlots } from '../data/plan.js';
@@ -66,9 +66,7 @@ export default function Home({ go, openScan, toast }) {
           <div className="muted small">{now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}</div>
           <h1 className="title">{greet}{profile.name ? `, ${profile.name.split(' ')[0]}` : ''} <motion.span className="wave" animate={{ rotate: [0, 18, -8, 18, 0] }} transition={{ duration: 1.6, repeat: 3, repeatDelay: 2.5 }}>👋</motion.span></h1>
         </div>
-        <motion.button className="avatar" whileTap={{ scale: 0.9 }} onClick={() => go('settings')} aria-label="Settings and profile">
-          {profile.name ? profile.name[0].toUpperCase() : '⚙️'}
-        </motion.button>
+        <DigitalAvatar letter={profile.name ? profile.name[0].toUpperCase() : '⚙️'} onClick={() => go('settings')} />
       </motion.header>
 
       {/* ENERGY HUB (compact): calories + day score, then Water / Steps / Sleep / Work as one row of mini tiles */}
@@ -265,6 +263,52 @@ function MealsCard({ day, plan, next, nm, go, openScan, ateAsPlanned, off, offAl
       </div>
       {!n && <Button className="full" onClick={() => openScan()}>📸 Ate something else? Snap it</Button>}
     </Card>
+  );
+}
+
+/**
+ * The avatar in the greeting: a digital HUD intro for 5 seconds (tick ring draws in, a scanner arc
+ * sweeps, a data dot orbits, pulses ripple out, a scan line passes, and the initial decodes through
+ * random glyphs), then everything settles to a calm static ring. Reduced motion: the calm ring only.
+ */
+const GLYPHS = '01ABCDEFGHJKLMNPQRSTUVWXYZ#%&$@';
+function DigitalAvatar({ letter, onClick }) {
+  const reduced = useReducedMotion();
+  const [phase, setPhase] = useState(reduced ? 'rest' : 'run');
+  const [ch, setCh] = useState(reduced ? letter : GLYPHS[0]);
+  useEffect(() => {
+    if (reduced) { setPhase('rest'); setCh(letter); return undefined; }
+    setPhase('run');
+    let n = 0;
+    const scramble = setInterval(() => {
+      n += 1;
+      if (n >= 16) { setCh(letter); clearInterval(scramble); return; }
+      setCh(GLYPHS[Math.floor(Math.random() * GLYPHS.length)]);
+    }, 65);
+    const rest = setTimeout(() => setPhase('rest'), 5000);
+    return () => { clearInterval(scramble); clearTimeout(rest); };
+  }, [letter, reduced]);
+  return (
+    <motion.button className={`avatar dav ${phase}`} whileTap={{ scale: 0.9 }} onClick={onClick} aria-label="Settings and profile">
+      <svg className="dav-hud" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <linearGradient id="dav-g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#00E5FF" /><stop offset=".5" stopColor="#7C6CFF" /><stop offset="1" stopColor="#00F5A0" />
+          </linearGradient>
+          <linearGradient id="dav-arc" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stopColor="#00E5FF" stopOpacity="0" /><stop offset="1" stopColor="#E9FFFF" />
+          </linearGradient>
+        </defs>
+        <circle className="dav-pulse p1" cx="32" cy="32" r="23" />
+        <circle className="dav-pulse p2" cx="32" cy="32" r="23" />
+        <circle className="dav-ticks" cx="32" cy="32" r="30" />
+        <circle className="dav-ring" cx="32" cy="32" r="25.5" />
+        <circle className="dav-arc" cx="32" cy="32" r="28" />
+        <g className="dav-orbit"><circle cx="32" cy="2.6" r="1.9" /><circle className="trail" cx="32" cy="2.6" r="3.6" /></g>
+      </svg>
+      <span className="dav-face" aria-hidden="true"><i className="dav-scan" /></span>
+      <span className="dav-letter" aria-hidden="true">{ch}</span>
+    </motion.button>
   );
 }
 
