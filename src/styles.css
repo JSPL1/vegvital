@@ -973,31 +973,17 @@ select.input option { background: var(--bg2); color: var(--text); }
   .mt-bar i::after, .mt-segs > span i::after, .mini-tile.warn, .mt-plus::after { animation: none; }
 }
 
-/* ---------- opening animation (Splash.jsx): 30 styles, ~2 s, ends with a glass box opening out */
-.sp { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; overflow: hidden; background: radial-gradient(120% 80% at 50% 40%, #0d1426, #05080f 70%); pointer-events: none; }
-[data-theme='light'] .sp { background: radial-gradient(120% 80% at 50% 40%, #ffffff, #e3e9f2 70%); }
-.sp-bg { position: absolute; inset: 0; }
-.sp-center { display: grid; place-items: center; }
-.sp-stage { position: relative; z-index: 2; }
-.sp-logo { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.sp-mark-wrap { width: 92px; height: 92px; filter: drop-shadow(0 8px 26px rgba(0,217,255,.35)); }
-.sp-mark { width: 100%; height: 100%; overflow: visible; }
-.sp-word { display: flex; font-size: 34px; font-weight: 800; letter-spacing: .02em; color: #eef3ff; perspective: 400px; }
-.sp-word span { display: inline-block; background: linear-gradient(90deg, #eef3ff, #bfefff); -webkit-background-clip: text; background-clip: text; color: transparent; }
-[data-theme='light'] .sp-word, [data-theme='light'] .sp-word span { color: #142438; background: none; -webkit-background-clip: initial; background-clip: initial; }
-.sp-tag { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: #9aa6c2; }
-.sp-orb { position: absolute; left: 50%; top: 50%; width: 60vmin; height: 60vmin; margin: -30vmin 0 0 -30vmin; border-radius: 50%; filter: blur(48px); }
-.sp-ring { position: absolute; width: 30vmin; height: 30vmin; border-radius: 50%; border: 2px solid; }
-.sp-dot { position: absolute; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 12px currentColor; }
-.sp-aurora { position: absolute; left: -50%; top: -50%; width: 200%; height: 200%; filter: blur(60px); }
-.sp-grid { position: absolute; inset: -20% -50% 0; transform: perspective(500px) rotateX(58deg); transform-origin: 50% 100%;
-  background-image: linear-gradient(color-mix(in srgb, var(--g) 35%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--g) 35%, transparent) 1px, transparent 1px);
-  background-size: 42px 42px; opacity: .55; -webkit-mask-image: linear-gradient(to top, #000 30%, transparent); mask-image: linear-gradient(to top, #000 30%, transparent); }
-.sp-scan { position: absolute; left: 0; right: 0; height: 18%; opacity: .45; }
+/* ---------- opening animation (Splash.jsx): a canvas study, then a glass box opening out */
+@font-face { font-family: "Inter"; src: url("/fonts/inter-400.woff") format("woff"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("/fonts/inter-700.woff") format("woff"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Space Grotesk"; src: url("/fonts/space-grotesk-400.woff") format("woff"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Space Grotesk"; src: url("/fonts/space-grotesk-700.woff") format("woff"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "DM Mono"; src: url("/fonts/dm-mono-400.woff") format("woff"); font-weight: 400; font-display: swap; }
+.sp { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; overflow: hidden; pointer-events: none; }
+.sp-canvas { display: block; }
 .sp-box { position: absolute; z-index: 3; width: 100vw; height: 100vh; left: 0; top: 0;
-  background: linear-gradient(145deg, rgba(255,255,255,.96), rgba(235,244,255,.9));
+  background: linear-gradient(145deg, rgba(255,255,255,.96), rgba(228,240,255,.9));
   box-shadow: 0 0 0 1.5px var(--a), 0 0 60px color-mix(in srgb, var(--b) 60%, transparent); }
-[data-theme='dark'] .sp-box, :root:not([data-theme='light']) .sp-box { background: linear-gradient(145deg, rgba(240,248,255,.95), rgba(214,232,255,.85)); }
 
 /* ---------- after the splash: each card "opens" from its centre, one after another */
 @keyframes cardOpen {
