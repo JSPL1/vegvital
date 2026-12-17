@@ -1045,3 +1045,7 @@ select.input option { background: var(--bg2); color: var(--text); }
 }
 .lite .dav, .lite .dav * { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .dav, .dav * { animation: none !important; } }
+
+/* band read over Bluetooth without Health Connect: a quiet line offering Health Connect for steps and sleep */
+.watch-hc { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; }
+.watch-hc .tiny.muted { flex: 1 1 180px; }

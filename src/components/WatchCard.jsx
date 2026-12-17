@@ -105,14 +105,14 @@ export default function WatchCard({ compact = false }) {
   const [guide, setGuide] = useState(false);
   const guideEl = <WatchGuide open={guide} onClose={() => setGuide(false)} />;
 
+  const band = useBand();
+  const savedBand = useStore((s) => s.band);
   const connect = async () => {
     setBusy(true);
     const r = await connectHealth();
     setMsg(r.ok ? '' : r.reason || 'Permission not granted');
     setBusy(false);
   };
-  const band = useBand();
-  const savedBand = useStore((s) => s.band);
   const bandOn = bandSupported && band.state === 'connected';
   // refresh: Health Connect, plus the band's waiting readings (and a reconnect if it dropped)
   const [note, setNote] = useState('');
@@ -129,7 +129,9 @@ export default function WatchCard({ compact = false }) {
     if (!r?.fresh && after === before) setNote('Checked just now · No new reading');
   };
 
-  if (!connected) {
+  // first run: show the connect card only until either Health Connect or the band is set up; a band read
+  // over Bluetooth works on its own, so its readings must show even without Health Connect
+  if (!connected && !(bandSupported && savedBand?.on)) {
     return (
       <>
       <Card className={`watch ${compact ? 'compact' : ''}`} glow="#ff6b6b">
@@ -243,8 +245,15 @@ export default function WatchCard({ compact = false }) {
       )}
       </motion.div>
       <div hidden={tab !== 'history'}>{tab === 'history' || seenHistory.current ? <WatchHistory /> : null}</div>
+      {!connected && (
+        <div className="watch-hc">
+          <span className="tiny muted">Steps and sleep from your phone and other apps come through Health Connect.</span>
+          <button type="button" className="tiny link" onClick={connect} disabled={busy}>{busy ? 'Connecting…' : 'Connect Health Connect'}</button>
+          {msg && <span className="tiny warn">⚠️ {msg}</span>}
+        </div>
+      )}
       <div className="row-between watch-foot">
-        <span className="tiny muted">🔁 Two-way sync on</span>
+        <span className="tiny muted">{connected ? '🔁 Two-way sync on' : '📶 Band over Bluetooth'}</span>
         <span className="watch-links">
           {bandOn && <button type="button" className="tiny link" onClick={() => disconnectBand(true)}>Stop reading band</button>}
           <button type="button" className="tiny link" onClick={() => setGuide(true)}>Setup help</button>

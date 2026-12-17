@@ -53,7 +53,16 @@ export async function connectHealth() {
 }
 
 export async function syncHealth() {
-  if (!getState().healthConnected || !(await healthAvailable())) return;
+  if (!(await healthAvailable())) return;
+  if (!getState().healthConnected) {
+    // access may have been given later in the Health Connect app (or the first pop-up was closed):
+    // check quietly, without asking again, and start reading as soon as it is allowed
+    try {
+      const r = await Health.checkAuthorization({ read: READ, write: WRITE });
+      if (!r?.readAuthorized?.length) return;
+      setState({ healthConnected: true, healthWrite: r.writeAuthorized || [] });
+    } catch { return; }
+  }
   const start = new Date(); start.setHours(0, 0, 0, 0);
   const iso = (d) => d.toISOString();
   // which apps put data into Health Connect today, so the watch card can say what is (not) arriving
