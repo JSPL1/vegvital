@@ -386,3 +386,25 @@ export function useNow(ms = 30000) {
 }
 
 export { motion, AnimatePresence, useTransform };
+
+/**
+ * A whole-number field (age, height, weight). Keeps what you type as text, so clearing it does not turn
+ * into "0" and typing 80 never reads "080"; leading zeros are dropped. Saves only real numbers.
+ */
+export function NumField({ value, onChange, max = 999, decimal = false, className = 'input', ...rest }) {
+  const [text, setText] = useState(value ? String(value) : '');
+  const focused = useRef(false);
+  useEffect(() => { if (!focused.current) setText(value ? String(value) : ''); }, [value]);
+  return (
+    <input {...rest} className={className} type="text" inputMode={decimal ? 'decimal' : 'numeric'} autoComplete="off" value={text}
+      onFocus={(e) => { focused.current = true; rest.onFocus?.(e); }}
+      onBlur={(e) => { focused.current = false; setText(value ? String(value) : ''); rest.onBlur?.(e); }}
+      onChange={(e) => {
+        let t = e.target.value.replace(decimal ? /[^\d.]/g : /\D/g, '').replace(/^0+(?=\d)/, '');
+        if (decimal) { const [i, ...d] = t.split('.'); t = i.slice(0, String(max).length) + (d.length ? '.' + d.join('').slice(0, 1) : ''); }
+        else t = t.replace(/^0+/, '').slice(0, String(max).length);
+        setText(t);
+        if (Number(t) > 0) onChange(Math.min(max, Number(t)));
+      }} />
+  );
+}

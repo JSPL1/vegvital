@@ -11,7 +11,7 @@ import { useTheme, setTheme } from '../lib/theme.js';
 import { GOALS, GOAL_BY_KEY, ACTIVITY, computeTargets, targetsToProfile, recommendGoal, bmrOf, tdeeOf, bmiBand } from '../lib/goals.js';
 import { DietChoice } from '../components/DietPrompt.jsx';
 import { PlannerCard, Projection } from '../components/Planner.jsx';
-import { Card, stagger, rise, Button, Pill, Switch, Seg, tap } from '../components/ui.jsx';
+import { Card, stagger, rise, Button, Pill, Switch, Seg, tap, NumField } from '../components/ui.jsx';
 import { AboutCard } from '../components/WhatsNew.jsx';
 
 function Field({ label, children }) {
@@ -56,7 +56,6 @@ export default function Settings({ back, toast }) {
   const user = getSession()?.user;
   const [pwOpen, setPwOpen] = useState(false);
   const [pw, setPw] = useState({ current: '', next: '' });
-  const num = (k) => (e) => updateProfile({ [k]: Number(e.target.value) });
   const str = (k) => (e) => updateProfile({ [k]: e.target.value });
   const rec = computeTargets(p);
   const b = bmi(p);
@@ -133,9 +132,9 @@ export default function Settings({ back, toast }) {
         <h3>👤 Profile</h3>
         <Field label="Name"><input className="input" value={p.name} onChange={str('name')} placeholder="Your name" /></Field>
         <div className="grid3">
-          <Field label="Age"><input className="input" type="number" value={p.age} onChange={num('age')} /></Field>
-          <Field label="Height cm"><input className="input" type="number" value={p.heightCm} onChange={num('heightCm')} /></Field>
-          <Field label="Weight kg"><input className="input" type="number" value={p.weightKg} onChange={num('weightKg')} /></Field>
+          <Field label="Age"><NumField value={p.age} max={120} onChange={(v) => updateProfile({ age: v })} /></Field>
+          <Field label="Height cm"><NumField value={p.heightCm} max={250} onChange={(v) => updateProfile({ heightCm: v })} /></Field>
+          <Field label="Weight kg"><NumField value={p.weightKg} max={400} decimal onChange={(v) => updateProfile({ weightKg: v })} /></Field>
         </div>
         <Seg id="sex" className="small-seg" value={p.sex} onChange={(s) => updateProfile({ sex: s })} options={[['male', 'Male'], ['female', 'Female']]} />
         <Field label="Activity">
@@ -313,9 +312,9 @@ export function Onboarding({ done }) {
             <p className="muted small">Only once. Everything else is automatic.</p>
             <input className="input" placeholder="Your name" value={p.name} onChange={(e) => updateProfile({ name: e.target.value })} />
             <div className="grid3">
-              <Field label="Age"><input className="input" type="number" value={p.age} onChange={(e) => updateProfile({ age: +e.target.value })} /></Field>
-              <Field label="Height cm"><input className="input" type="number" value={p.heightCm} onChange={(e) => updateProfile({ heightCm: +e.target.value })} /></Field>
-              <Field label="Weight kg"><input className="input" type="number" value={p.weightKg} onChange={(e) => updateProfile({ weightKg: +e.target.value })} /></Field>
+              <Field label="Age"><NumField value={p.age} max={120} onChange={(v) => updateProfile({ age: v })} /></Field>
+              <Field label="Height cm"><NumField value={p.heightCm} max={250} onChange={(v) => updateProfile({ heightCm: v })} /></Field>
+              <Field label="Weight kg"><NumField value={p.weightKg} max={400} decimal onChange={(v) => updateProfile({ weightKg: v })} /></Field>
             </div>
             <Seg id="obsex" className="small-seg" value={p.sex} onChange={(s) => updateProfile({ sex: s })} options={[['male', 'Male'], ['female', 'Female']]} />
             <div className="small b">What do you eat?</div>

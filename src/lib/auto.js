@@ -15,6 +15,7 @@ import { Health } from '@capgo/capacitor-health';
 import { getState, setState, updateDay, todayKey, getDay } from './store.js';
 import { planForDate, mealSlots, offSlots } from '../data/plan.js';
 import { processPending } from './pending.js';
+import { stepsToday } from './steps.js';
 
 const native = Capacitor.isNativePlatform();
 // Everything your smartwatch / Samsung Health / Google Fit / Fitbit puts into Health Connect
@@ -59,9 +60,11 @@ export async function syncHealth() {
   const sources = {};
   const seen = (kind, list) => list.forEach((s) => { const n = appName(s.sourceName || s.sourceId); if (n) (sources[n] = sources[n] || new Set()).add(kind); });
   try {
-    const steps = await Health.queryAggregated({ dataType: 'steps', startDate: iso(start), endDate: iso(new Date()), bucket: 'day', aggregation: 'sum' });
-    const total = steps.samples.reduce((a, s) => a + (s.value || 0), 0);
-    if (total > 0) updateDay((d) => ({ ...d, steps: Math.round(total), stepsSource: 'Health Connect' }));
+    // raw records, so a band that re-writes its running total, or a phone and a band counting the same
+    // walk, are not added up (Health Connect's own sum does that and can show far too many steps)
+    const raw = await Health.readSamples({ dataType: 'steps', startDate: iso(new Date(start.getTime() - 864e5)), endDate: iso(new Date()), limit: 5000, ascending: true });
+    const { total, source } = stepsToday(raw.samples, start);
+    if (total > 0) updateDay((d) => ({ ...d, steps: total, stepsSource: appName(source) || 'Health Connect' }));
   } catch { /* no permission */ }
   try {
     const cal = await Health.queryAggregated({ dataType: 'calories', startDate: iso(start), endDate: iso(new Date()), bucket: 'day', aggregation: 'sum' });
