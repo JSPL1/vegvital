@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { q } from './db.js';
+import { touchUser, addUser } from './store.js';
 
 const SECRET = process.env.JWT_SECRET || '';
 if (!SECRET) console.warn('[auth] JWT_SECRET is not set — using a random one (everyone is logged out on restart).');
@@ -45,8 +46,7 @@ export async function requireUser(req, res, next) {
   const p = readToken(tok);
   if (!p) return res.status(401).json({ error: 'Please log in again.' });
   try {
-    const r = await q('UPDATE users SET last_seen = now() WHERE id = $1 RETURNING id, email, name, role, disabled', [p.uid]);
-    const u = r[0];
+    const u = await touchUser(p.uid);
     if (!u || u.disabled) return res.status(401).json({ error: 'This account is not active.' });
     req.user = u;
     next();
@@ -77,7 +77,7 @@ export async function ensureAdmin() {
   const r = await q('SELECT id, pass_hash, role FROM users WHERE email = $1', [email]);
   let id;
   if (!r[0]) {
-    id = (await q("INSERT INTO users (email, name, pass_hash, role) VALUES ($1, 'Admin', $2, 'admin') RETURNING id", [email, hashPassword(pw)]))[0].id;
+    id = (await addUser({ email, name: 'Admin', passHash: hashPassword(pw), role: 'admin' })).id;
   } else {
     id = r[0].id;
     // the password in the server settings always works, so a forgotten admin password is fixed by changing it there

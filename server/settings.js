@@ -1,6 +1,6 @@
-// Settings the admin can change on the admin page (stored in Neon). Each falls back to the
+// Settings the admin can change on the admin page (stored in the database). Each falls back to the
 // host's environment variable, so the server keeps working before anything is saved here.
-import { q } from './db.js';
+import { readSettings, writeSetting } from './store.js';
 
 export const EDITABLE = {
   GEMINI_API_KEY: { label: 'Google Gemini API key', secret: true, hint: 'aistudio.google.com/apikey · free tier' },
@@ -21,8 +21,7 @@ let cache = {}, loadedAt = 0;
 export async function loadSettings(force = false) {
   if (!force && Date.now() - loadedAt < 30000) return cache;
   try {
-    await q('CREATE TABLE IF NOT EXISTS app_settings (key text PRIMARY KEY, value text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())');
-    const rows = await q('SELECT key, value FROM app_settings');
+    const rows = await readSettings();
     cache = Object.fromEntries(rows.map((r) => [r.key, r.value]));
     loadedAt = Date.now();
   } catch { /* database down: keep the last copy */ }
@@ -41,8 +40,7 @@ export const source = (key) => (cache[key] ? 'admin page' : process.env[key] ? '
 export async function saveSetting(key, value) {
   if (!EDITABLE[key]) throw Object.assign(new Error('Unknown setting'), { status: 400 });
   const v = String(value ?? '').trim();
-  if (v) await q(`INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [key, v]);
-  else await q('DELETE FROM app_settings WHERE key = $1', [key]);
+  await writeSetting(key, v || null);
   await loadSettings(true);
 }
 
@@ -60,7 +58,7 @@ export async function markProvider(p, how) {
 }
 export async function markValidated(key, how) {
   const v = setting(key); if (!v) return;
-  await q(`INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, ['VALID:' + key, JSON.stringify({ fp: fp(v), at: new Date().toISOString(), how })]);
+  await writeSetting('VALID:' + key, JSON.stringify({ fp: fp(v), at: new Date().toISOString(), how }));
   await loadSettings(true);
 }
 export function validated(key) {

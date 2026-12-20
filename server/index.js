@@ -1,6 +1,6 @@
 // VegVital server: serves the web app + admin page and the API the Android app talks to.
 // Settings (Hostinger → Environment variables):
-//   DATABASE_URL     Neon connection string
+//   DATABASE_URL     the database: Hostinger MySQL or Neon (details in db.js)
 //   JWT_SECRET       long random text, keeps people logged in
 //   ADMIN_EMAIL / ADMIN_PASSWORD   the admin login
 //   GEMINI_API_KEY, GROQ_API_KEY, ANTHROPIC_API_KEY (any of them) for the food scanner
@@ -8,7 +8,9 @@ import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { q, migrate } from './db.js';
+import { q, migrate, isFrozen } from './db.js';
+import * as store from './store.js';
+import * as move from './dbmove.js';
 import { hashPassword, checkPassword, makeToken, requireUser, requireAdmin, tooMany, ensureAdmin } from './auth.js';
 import { analyzePhoto, aiConfigured, testProvider } from './ai.js';
 import { loadSettings, setting, saveSetting, EDITABLE, source, mask, markValidated, validated, KEY_OF, markProvider, CHECKED_ON_SAVE } from './settings.js';
@@ -32,11 +34,16 @@ app.use('/api', (req, res, next) => {
   next();
 });
 app.use('/api', express.json({ limit: '25mb' }));
+// short pause while the data moves to the new database: phones keep what they have and send it afterwards
+app.use('/api', (req, res, next) => {
+  if (isFrozen() && req.path !== '/health' && !req.path.startsWith('/admin/db')) return res.status(503).json({ error: 'VegVital is being updated. Try again in a few minutes.', busy: true });
+  next();
+});
 app.use('/api', (req, res, next) => { loadSettings().then(() => next(), () => next()); });
 const lastAiErrors = []; // shown to the admin
 
 // Never let a database address (it holds the password) reach the logs.
-const safe = (e) => String(e?.message || e).replace(/postgres(ql)?:\/\/\S+/gi, 'postgresql://[hidden]');
+const safe = (e) => String(e?.message || e).replace(/(postgres(ql)?|mysql|mariadb):\/\/\S+/gi, '[address hidden]');
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const cleanEmail = (e) => String(e || '').trim().toLowerCase();
@@ -56,7 +63,7 @@ app.post('/api/auth/register', wrap(async (req, res) => {
   if (setting('ALLOW_SIGNUP', 'true') === 'false') return res.status(403).json({ error: 'New sign-ups are closed. Ask the admin for an account.' });
   const exists = await q('SELECT 1 FROM users WHERE email = $1', [email]);
   if (exists[0]) return res.status(409).json({ error: 'An account with this email already exists. Log in instead.' });
-  const u = (await q('INSERT INTO users (email, name, pass_hash) VALUES ($1, $2, $3) RETURNING id, email, name, role', [email, name, hashPassword(password)]))[0];
+  const u = await store.addUser({ email, name, passHash: hashPassword(password) });
   res.json({ token: makeToken(u), user: publicUser(u) });
 }));
 
@@ -92,17 +99,16 @@ app.post('/api/me/delete', requireUser, wrap(async (req, res) => {
 
 // ---------- the user's whole app data (profile, days, weights, photo list) ----------
 app.get('/api/state', requireUser, wrap(async (req, res) => {
-  const r = (await q('SELECT state, updated_at FROM user_state WHERE user_id = $1', [req.user.id]))[0];
+  const r = await store.getState(req.user.id);
   res.json(r ? { state: r.state, updatedAt: r.updated_at } : { state: null, updatedAt: null });
 }));
 
 app.put('/api/state', requireUser, wrap(async (req, res) => {
   const s = req.body.state;
   if (!s || typeof s !== 'object' || !s.profile) return res.status(400).json({ error: 'Bad data' });
-  const r = await q(`INSERT INTO user_state (user_id, state, updated_at) VALUES ($1, $2, now())
-    ON CONFLICT (user_id) DO UPDATE SET state = EXCLUDED.state, updated_at = now() RETURNING updated_at`, [req.user.id, JSON.stringify(s)]);
+  const updatedAt = await store.saveState(req.user.id, s);
   if (s.profile?.name && s.profile.name !== req.user.name) await q('UPDATE users SET name = $2 WHERE id = $1', [req.user.id, String(s.profile.name).slice(0, 80)]);
-  res.json({ updatedAt: r[0].updated_at });
+  res.json({ updatedAt });
 }));
 
 // ---------- food photos ----------
@@ -120,11 +126,7 @@ app.get('/api/photos', requireUser, wrap(async (req, res) => {
 app.post('/api/photos', requireUser, wrap(async (req, res) => {
   const p = req.body;
   if (!p.id || !p.day || !p.image) return res.status(400).json({ error: 'Missing photo' });
-  const r = await q(`INSERT INTO food_photos (id, user_id, day, slot, taken_at, status, name, kcal, image, thumb) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-    ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, name = EXCLUDED.name, kcal = EXCLUDED.kcal, slot = EXCLUDED.slot,
-      thumb = COALESCE(food_photos.thumb, EXCLUDED.thumb) WHERE food_photos.user_id = $2 RETURNING id`,
-  [String(p.id), req.user.id, String(p.day), p.slot || null, p.time || null, p.status || null, p.name || null, p.kcal ? Math.round(p.kcal) : null, p.image, p.thumb || null]);
-  if (!r[0]) return res.status(403).json({ error: 'Not your photo' });
+  if (!(await store.savePhoto(req.user.id, p))) return res.status(403).json({ error: 'Not your photo' });
   res.json({ ok: true });
 }));
 
@@ -157,7 +159,7 @@ app.delete('/api/photos/:id', requireUser, wrap(async (req, res) => {
 app.post('/api/scan', requireUser, wrap(async (req, res) => {
   const { base64, small, mediaType, mealLabel, remainingKcal, diet } = req.body;
   if (!base64 || base64.length < 100) return res.status(400).json({ error: 'No photo' });
-  const n = (await q("SELECT count(*)::int AS n FROM scan_log WHERE user_id = $1 AND at > now() - interval '1 day'", [req.user.id]))[0].n;
+  const n = (await q(store.SCANS_TODAY, [req.user.id]))[0].n;
   if (n >= +setting('SCANS_PER_DAY', '80')) return res.status(429).json({ error: 'Daily photo-reading limit reached. Use quick-pick for now.', busy: true });
   try {
     const result = await analyzePhoto({ base64, small, mediaType: mediaType || 'image/jpeg', mealLabel, remainingKcal, diet: diet === 'nonveg' ? 'nonveg' : 'veg' });
@@ -185,18 +187,13 @@ app.get('/api/food/search', requireUser, wrap(async (req, res) => {
 
 // ---------- admin ----------
 app.get('/api/admin/users', requireUser, requireAdmin, wrap(async (req, res) => {
-  const rows = await q(`SELECT u.id, u.email, u.name, u.role, u.disabled, u.created_at, u.last_seen, s.updated_at AS synced_at,
-      (SELECT count(*)::int FROM food_photos f WHERE f.user_id = u.id) AS photos,
-      COALESCE((SELECT count(*)::int FROM jsonb_object_keys(s.state->'days')), 0) AS days,
-      s.state->'profile' AS profile
-    FROM users u LEFT JOIN user_state s ON s.user_id = u.id ORDER BY u.last_seen DESC NULLS LAST, u.id`);
-  res.json(rows);
+  res.json(await store.listUsers());
 }));
 
 app.get('/api/admin/users/:id', requireUser, requireAdmin, wrap(async (req, res) => {
   const u = (await q('SELECT id, email, name, role, disabled, created_at, last_seen FROM users WHERE id = $1', [+req.params.id]))[0];
   if (!u) return res.status(404).json({ error: 'No such user' });
-  const s = (await q('SELECT state, updated_at FROM user_state WHERE user_id = $1', [u.id]))[0];
+  const s = await store.getState(u.id);
   const photos = await q(`SELECT ${PHOTO_META} FROM food_photos WHERE user_id = $1 ORDER BY day DESC, taken_at DESC`, [u.id]);
   res.json({ user: u, state: s?.state || null, syncedAt: s?.updated_at || null, photos });
 }));
@@ -220,13 +217,20 @@ app.delete('/api/admin/users/:id', requireUser, requireAdmin, wrap(async (req, r
   res.json({ ok: true });
 }));
 
+// ---------- admin: move from Neon to Hostinger MySQL ----------
+app.get('/api/admin/db', requireUser, requireAdmin, wrap(async (req, res) => res.json(await move.status())));
+app.post('/api/admin/db/:mode', requireUser, requireAdmin, wrap(async (req, res) => {
+  if (!['practice', 'final'].includes(req.params.mode)) return res.status(404).json({ error: 'Not found' });
+  res.json(await move.start(req.params.mode));
+}));
+
 // ---------- admin: settings & tests ----------
 app.get('/api/admin/settings', requireUser, requireAdmin, wrap(async (req, res) => {
   await loadSettings(true);
   res.json({
     editable: Object.entries(EDITABLE).map(([k, d]) => ({ key: k, ...d, value: d.secret ? mask(setting(k)) : setting(k), set: !!setting(k), source: source(k), validated: setting(k) ? validated(k) : null })),
     fixed: [
-      { key: 'DATABASE_URL', label: 'Neon database', set: !!process.env.DATABASE_URL, note: 'Change only on Hostinger → Environment variables' },
+      { key: 'DATABASE_URL', label: 'Database address', set: !!(process.env.DATABASE_URL || process.env.NEON_DATABASE_URL), note: 'Change only on Hostinger → Environment variables' },
       { key: 'JWT_SECRET', label: 'Login secret', set: !!process.env.JWT_SECRET, note: 'Change only on Hostinger; changing it logs everyone out' },
       { key: 'ADMIN_EMAIL', label: 'Admin email', set: !!process.env.ADMIN_EMAIL, note: process.env.ADMIN_EMAIL || '' },
     ],
@@ -248,7 +252,7 @@ app.post('/api/admin/test', requireUser, requireAdmin, wrap(async (req, res) => 
   const { target, base64, small, code } = req.body;
   const t0 = Date.now();
   try {
-    if (target === 'database') { await q('SELECT 1'); const n = (await q('SELECT count(*)::int AS n FROM users'))[0].n; return res.json({ ok: true, ms: Date.now() - t0, info: n + ' users' }); }
+    if (target === 'database') { await q('SELECT 1'); const n = (await q('SELECT count(*)::int AS n FROM users'))[0].n; return res.json({ ok: true, ms: Date.now() - t0, info: `${n} users · ${(await move.status()).engine === 'mysql' ? 'Hostinger MySQL' : 'Neon'}` }); }
     if (target === 'off') { const item = await off.byBarcode(code || '3017620422003'); if (item) await markValidated('OFF_ENABLED', 'Open Food Facts test'); return res.json({ ok: !!item, ms: Date.now() - t0, item }); }
     if (target === 'scan') { const r = await analyzePhoto({ base64, small, mealLabel: 'meal', remainingKcal: 800 }); await markProvider(r.provider, 'photo test'); if (setting('AI_ORDER')) await markValidated('AI_ORDER', 'photo test'); return res.json({ ok: true, ms: Date.now() - t0, result: r }); }
     const r = await testProvider(target, base64, small);
@@ -262,7 +266,7 @@ app.post('/api/admin/test', requireUser, requireAdmin, wrap(async (req, res) => 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 app.use('/api', (err, req, res, _next) => {
   console.error('[api]', req.method, req.path, safe(err));
-  res.status(err.status || 500).json({ error: err.status === 503 ? err.message : 'Server error. Try again.' });
+  res.status(err.status || 500).json({ error: [409, 503].includes(err.status) ? err.message : 'Server error. Try again.' });
 });
 
 // ---------- web pages ----------

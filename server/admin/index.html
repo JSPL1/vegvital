@@ -266,8 +266,9 @@ async function showSettings() {
         <div class="row"><button data-edit="${e.key}">✏️ Edit</button></div></div>` : `<input data-key="${e.key}" type="${e.secret ? 'password' : 'text'}" placeholder="${e.secret ? 'Paste a new key to replace' : 'not set'}" value="${e.secret ? '' : esc(e.set ? e.value : '')}" autocomplete="off">
         <div class="row"><button class="primary" data-save="${e.key}">Save</button>${e.secret ? `<button data-clear="${e.key}">Clear</button>` : ''}</div></div>`}`).join('')}
     </div>
+    <div class="card"><h3 style="margin-top:0">🗄️ Database</h3><div id="dbbox" class="small">Loading…</div></div>
     <div class="card"><h3 style="margin-top:0">✅ Check everything works</h3>
-      <div class="row">${testBtn('database', 'Database (Neon)')}${testBtn('gemini', 'Gemini key')}${testBtn('groq', 'Groq key')}${testBtn('claude', 'Claude key')}${testBtn('off', 'Open Food Facts')}</div>
+      <div class="row">${testBtn('database', 'Database')}${testBtn('gemini', 'Gemini key')}${testBtn('groq', 'Groq key')}${testBtn('claude', 'Claude key')}${testBtn('off', 'Open Food Facts')}</div>
       <p class="small muted">Real photo test: pick a food photo. "Test photo scan" tries each AI in order, exactly like the app.</p>
       <div class="row"><input type="file" id="tphoto" accept="image/*"><button data-test="scan" class="primary">Test photo scan</button>
         ${['gemini', 'groq', 'claude', 'caloriemama'].map((p) => `<button data-photo="${p}">Only ${p}</button>`).join('')}</div>
@@ -275,6 +276,7 @@ async function showSettings() {
     <div class="card"><h3 style="margin-top:0">🔒 Set on Hostinger only</h3>${s.fixed.map((f) => `<div class="set-row"><b>${esc(f.label)}</b><span>${f.set ? '<span class="ok">● set</span>' : '<span class="bad">● not set</span>'} <span class="muted small">${esc(f.note)}</span></span><span></span></div>`).join('')}</div>
     <div class="card"><h3 style="margin-top:0">🧾 Last failed photo readings</h3>${s.lastAiErrors.length ? s.lastAiErrors.map((e) => `<div class="small" style="margin-bottom:8px"><b>${esc(fmtDate(e.at))}</b> · ${esc(e.user)}<br>${e.details.map(esc).join('<br>')}</div>`).join('') : '<p class="muted small">None since the server last started.</p>'}</div>`, true);
   $('#back').textContent = '← Users';
+  showDb();
   const out = (x) => { $('#res').textContent = typeof x === 'string' ? x : JSON.stringify(x, null, 2); };
   document.querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => {
     const k = b.dataset.edit, inp = $(`[data-key="${k}"]`);
@@ -308,6 +310,35 @@ async function showSettings() {
     run({ target: t });
   });
   document.querySelectorAll('[data-photo]').forEach((b) => b.onclick = async () => { try { await run({ target: b.dataset.photo, ...(await photoB64()) }); } catch (x) { out('❌ ' + x.message); } });
+}
+
+// ---------- move the data from Neon to Hostinger MySQL ----------
+let dbTimer = 0;
+async function showDb() {
+  clearTimeout(dbTimer);
+  const box = $('#dbbox'); if (!box) return;
+  let d;
+  try { d = await api('/api/admin/db'); } catch (x) { box.textContent = x.message; dbTimer = setTimeout(showDb, 5000); return; }
+  const j = d.job, busy = j?.state === 'running' && Date.now() - j.beat < 180000;
+  const rows = (c) => Object.entries(c || {}).map(([k, v]) => `${esc(k)} ${+v}`).join(' · ');
+  let h = `<p>In use now: <b>${d.engine === 'mysql' ? 'Hostinger MySQL' : d.engine === 'neon' ? 'Neon' : 'none'}</b>${d.error ? ` <span class="bad">${esc(d.error)}</span>` : ''}</p>`;
+  if (!d.mysql) h += '<p class="muted">No MySQL database is connected yet.</p>';
+  if (d.mysqlError) h += `<p class="bad">MySQL cannot be reached (${esc(d.mysqlError)}).</p>`;
+  if (j) {
+    const result = j.state === 'done' ? `<span class="ok">✅ every row identical</span> in ${+j.seconds} s`
+      : j.state === 'failed' ? `<span class="bad">❌ ${esc(j.error)}</span>`
+        : busy ? `⏳ ${esc(j.step)}…${j.total ? ` (of ${+j.total})` : ''}` : '<span class="bad">stopped half way, start it again</span>';
+    h += `<p><b>${j.mode === 'final' ? 'Move' : 'Practice copy'}:</b> ${result}<br>${rows(j.counts)}${j.largestPhotoMB != null ? `<br>Largest photo ${+j.largestPhotoMB} MB, MySQL accepts up to ${+j.packetMB} MB` : ''}${j.notCopied?.length ? `<br>Other tables left in Neon: ${esc(j.notCopied.join(', '))}` : ''}</p>`;
+  }
+  if (d.engine === 'neon' && d.mysql && !d.mysqlError) h += `<div class="row"><button data-move="practice" ${busy ? 'disabled' : ''}>1. Practice copy (app keeps running)</button><button class="primary" data-move="final" ${busy || !(j?.mode === 'practice' && j.state === 'done') ? 'disabled' : ''}>2. Move now (short pause)</button></div>`;
+  box.innerHTML = h;
+  box.querySelectorAll('[data-move]').forEach((b) => b.onclick = async () => {
+    if (b.dataset.move === 'final' && !confirm('Pause VegVital, copy everything once more and switch to Hostinger MySQL? If anything differs it stays on Neon.')) return;
+    b.disabled = true;
+    try { await api('/api/admin/db/' + b.dataset.move, { method: 'POST' }); } catch (x) { alert(x.message); }
+    showDb();
+  });
+  if (busy) dbTimer = setTimeout(showDb, 2000);
 }
 
 function route() {

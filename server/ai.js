@@ -1,6 +1,6 @@
 // Food-photo AI, run on the server so no key ever reaches a phone.
 // Order: Google Gemini (free) → Groq (free backup) → Anthropic Claude (paid, only if a key is set).
-// Keys come from the admin page (Neon) or the host's environment: GEMINI_API_KEY, GROQ_API_KEY, ANTHROPIC_API_KEY.
+// Keys come from the admin page (database) or the host's environment: GEMINI_API_KEY, GROQ_API_KEY, ANTHROPIC_API_KEY.
 import Anthropic from '@anthropic-ai/sdk';
 import { DISALLOWED_WORDS } from '../src/data/foods.js';
 import { setting } from './settings.js';

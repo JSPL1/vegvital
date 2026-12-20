@@ -31,13 +31,14 @@ Each person logs in with their own account. Their data is saved on the server, a
 4. Log in or create an account. Your data is saved at https://healthtest.space.
 
 ## Server (healthtest.space)
-`server/` is a small Node.js (Express) app that serves the website, the admin page (`/admin`) and the API the phone app uses. Data lives in Neon Postgres.
+`server/` is a small Node.js (Express) app that serves the website, the admin page (`/admin`) and the API the phone app uses. Data lives in Hostinger MySQL; until it has been moved (admin page → API settings → Database) the server keeps using Neon Postgres.
 
 Settings (environment variables on the host):
 
 | Name | What |
 |---|---|
-| `DATABASE_URL` | Neon connection string |
+| `DATABASE_URL` | database address (`mysql://…`, written by Hostinger) |
+| `NEON_DATABASE_URL` | old Neon address, needed for the move and as a way back |
 | `JWT_SECRET` | long random text (keeps people logged in) |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | admin login; also works in the app |
 | `GEMINI_API_KEY`, `GROQ_API_KEY`, `ANTHROPIC_API_KEY` | food-photo AI, tried in this order; set at least one |
